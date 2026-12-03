@@ -2,6 +2,10 @@
 //   墙根 / 台基根杂草与苔藓、甬路与铺地缝草、草地上的野花丛与车前莲座、树下铺地的落叶；
 //   planter 挂点：牡丹台（peony）、菜畦（vegetable_bed）；
 //   盆栽：arch-cn 殿堂台角（urn 挂点 tag 'hall'）、九州各殿踏跺两侧、西洋楼楼前的方桶柑橘球。
+// 第 1 轮（大观园）：消费景区挂点 engine.slots.vine / herb / field（见 gardenSlots）——
+//   蘅芜苑异草藤萝（第十七回"或有牵藤的，或有引蔓的，或垂山巅，或穿石隙，甚至垂檐绕柱，萦砌盘阶"；"藤萝薜荔""杜若蘅芜""紫芸青芷"）、
+//   稻香村田畦（第十七回"分畦列亩，佳蔬菜花，漫然无际"；第十八回"一畦春韭绿，十里稻花香"）、
+//   芦雪庵与紫菱洲的芦苇（第四十九回"四面都是芦苇掩覆"；第七十九回"蓼花苇叶"）。几何见 flora/garden.js、flora/fields.js。
 // 全部实例化（props/lod.js 的 InstSet），每次 applyShot 按投影像素选 LOD；构建后写 engine.registry.flora。
 // 贴地：flora/surface.js 俯视渲染各模块已建好的顶面（铺地、台基、地形），按 96 m 瓦片懒加载。
 import * as THREE from 'three';
@@ -11,6 +15,8 @@ import { C } from '../props/mats.js';
 import { leafMaterial, swayDepthMaterial, FLORA_U } from '../flora/foliage.js';
 import { TiledSurface } from '../flora/surface.js';
 import * as PL from '../flora/plants.js';
+import * as GD from '../flora/garden.js';
+import { buildField, fieldToWorld } from '../flora/fields.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
 import { headingToRotY } from '../world/layout.js';
 import { SHOTS } from '../world/shots.js';
@@ -25,9 +31,11 @@ function floraMats() {
   MATS = {
     herb: leafMaterial({ name: 'flora-herb', kind: 'grass', midrib: 0.4, top: [1, 1, 1], under: [0.9, 0.92, 0.85], trans: [0.42, 0.4, 0.12], roughTop: 0.72, roughUnder: 0.85, specTop: 0.14, specUnder: 0.08 }), // r5：细叶片侧视时掠射 Fresnel 反射蓝天，暗处读成蓝紫点 → 压低镜面
     moss: leafMaterial({ name: 'flora-moss', kind: 'moss', midrib: 0, top: [1, 1, 1], under: [1, 1, 1], trans: [0.1, 0.12, 0.02], roughTop: 0.95, roughUnder: 0.95, specTop: 0.2, specUnder: 0.2 }),
+    // 第 1 轮：藤叶（薜荔、藤萝）——革质略有光泽，透光弱于草
+    vine: leafMaterial({ name: 'flora-vine', kind: 'ivy', midrib: 0.5, top: [1, 1, 1], under: [0.85, 0.9, 0.8], trans: [0.3, 0.32, 0.1], roughTop: 0.5, roughUnder: 0.8, specTop: 0.3, specUnder: 0.1 }),
     depth: swayDepthMaterial(),
   };
-  for (const m of [MATS.herb, MATS.moss]) m.userData.isFoliage = true;
+  for (const m of [MATS.herb, MATS.moss, MATS.vine]) m.userData.isFoliage = true;
   return MATS;
 }
 
@@ -53,6 +61,15 @@ function library(q) {
   L.scallion = [[PL.scallions(R('sc'), { len: 1.0, n: 12 }), null]];
   L.pomegranate = [0, 1].map((i) => [PL.pomegranate(R('pg' + i), { h: 1.0 + i * 0.25, r: 0.42 + i * 0.08, flowers: 14 + i * 6, detail: det }), PL.pomegranate(R('pg' + i), { h: 1.0 + i * 0.25, r: 0.42 + i * 0.08, flowers: 10, detail: 0.25 })]);
   L.citrus = [[PL.citrus(R('ct'), { h: 1.7, r: 0.55, detail: det }), PL.citrus(R('ct'), { h: 1.7, r: 0.55, fruits: 14, detail: 0.2 })]];
+  // 第 1 轮：藤萝异草、芦苇、秧苗、菜花（src/flora/garden.js）。藤片为 1.5 × 1.5 m 单元，按挂点尺寸铺排
+  L.vine = [0, 1, 2].map((i) => [GD.vineWall(R('vw' + i), { w: 1.5, h: 1.5, detail: det }), GD.vineWall(R('vw' + i), { w: 1.5, h: 1.5, detail: 0.3 })]);
+  L.vineHang = [0, 1].map((i) => [GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: det }), GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: 0.3 })]);
+  const FCOL = ['purple', 'white', 'gold', 'red'];
+  L.herbF = FCOL.map((c, i) => [GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: det }), GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: 0.3 })]);
+  L.fern = [0, 1].map((i) => [GD.herbFern(R('fn' + i), { h: 0.4 + i * 0.12, detail: det }), GD.herbFern(R('fn' + i), { h: 0.4 + i * 0.12, detail: 0.3 })]);
+  L.reed = [0, 1, 2].map((i) => [GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: det }), GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: 0.3 })]);
+  L.rice = [0, 1, 2].map((i) => [GD.riceHill(R('ri' + i), { h: 0.16 + i * 0.025, detail: det }), GD.riceHill(R('ri' + i), { h: 0.16 + i * 0.025, detail: 0.3 })]);
+  L.rape = [0, 1].map((i) => [GD.rapeFlower(R('rp' + i), { h: 0.6 + i * 0.12, detail: det }), GD.rapeFlower(R('rp' + i), { h: 0.6 + i * 0.12, detail: 0.3 })]);
   return L;
 }
 
@@ -93,6 +110,8 @@ const GROUND_CULL_PX = 12; // 约 0.3 m 的草丛在 4K 下 120 m 外只剩几�
 // （镜头 1 金水河南岸栏杆脚下，距机位约 85 m）。细叶类提高到 20 px：4K 下 0.3 m 草丛只在约 50 m 内出现。
 const THIN_CULL_PX = 20;
 const THIN_KINDS = new Set(['grass', 'foxtail']);
+// 第 1 轮：秧苗只是 0.2 m 的几片细叶，投影不足 5 px 时交给田面着色器的色斑
+const SMALL_CULL = { rice: 7, rape: 3 };
 
 /** 一组 InstSet 的小工厂（按物种变体） */
 class Sets {
@@ -109,7 +128,7 @@ class Sets {
       if (mid && far && pxFar > 0) lv.push({ parts: [{ geo: far, mat: mm, depth: this.M.depth }], px: pxFar, cast: false });
       // 第 5 轮：地被（草、苔、野花、落叶）投影小于 GROUND_CULL_PX 不画——亚像素的细叶在 4K 下只会是孤立的噪点
       const ground = GROUND_KINDS.has(kind);
-      s = new InstSet('flora-' + key, lv, { cast: kind !== 'moss' && kind !== 'litter', cull: THIN_KINDS.has(kind) ? THIN_CULL_PX : ground ? GROUND_CULL_PX : 0 });
+      s = new InstSet('flora-' + key, lv, { cast: kind !== 'moss' && kind !== 'litter' && kind !== 'rice', cull: SMALL_CULL[kind] ?? (THIN_KINDS.has(kind) ? THIN_CULL_PX : ground ? GROUND_CULL_PX : 0) });
       // 真实尺寸（米）：近景几何包围盒的高、半宽取大者，用于按投影像素选 LOD
       near.computeBoundingBox();
       const bb = near.boundingBox;
@@ -434,6 +453,9 @@ export async function build(engine) {
     }
   }
 
+  // ------------------------------------------------------------------ 6. 第 1 轮：藤萝、异草、田畦挂点
+  await gardenSlots({ engine, S, sets, FM, root, rng: new RNG('flora-garden'), surf, IS_TEST, camD3, bump });
+
   // ------------------------------------------------------------------ 收尾
   for (const s of sets.sets.values()) s.attach(engine, root);
   for (const s of Object.values(potSets)) s.attach(engine, root);
@@ -443,6 +465,100 @@ export async function build(engine) {
   const ms = Math.round(performance.now() - t0);
   engine.registry.flora = { stats, instances: inst, surfaceTiles: surf.renders, buildMs: ms, surface: surf };
   console.log(`[flora] built in ${ms} ms (${q.name}; lib ${Math.round(tLib)} ms, ${surf.renders} surface tiles); ${inst} instances ${JSON.stringify(stats)}; shot tris ${(tris / 1e6).toFixed(2)}M`);
+}
+
+// ------------------------------------------------------------------ 第 1 轮：藤萝、异草、田畦
+/**
+ * 消费景区挂点（原著依据见 src/flora/garden.js、src/flora/fields.js 文件头）：
+ *   engine.slots.vine  [{ pos:[x,y,z]：藤片下缘中点，贴在墙面 / 石面上（柱：柱脚中心）, facing：叶面朝向（墙面外法线，罗盘度），
+ *                         size:[宽, 高]（柱：[柱径, 高]）, host:'wall'|'rock'|'column' }]
+ *   engine.slots.herb  [{ pos, size：半径 m, kind:'fragrant'（香草：杜若蘅芜、紫芸青芷）|'fern'（蕨、苔草）|'reed'（芦苇） }]
+ *   engine.slots.field [{ pos：田块中心（地坪高）, facing, size:[宽, 深], kind:'rice'（秧田）|'veg'（菜畦）|'flower'（花畦） }]
+ */
+const HERB_SOFT = ['paving', 'path', 'pond', 'bridge', 'pier', 'trail', 'court', 'rock', 'rockery', 'rockface', 'revetment', 'specimen_tree', 'flora-pot'];
+async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD3, bump }) {
+  const F = engine.footprints;
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const inst = (kind, v, x, y, z, rotY, sx, sy, sz, size, pxN, pxM, mat = null) => {
+    _q.setFromAxisAngle(Y, rotY); _p.set(x, y, z); _s.set(sx, sy, sz); _m.compose(_p, _q, _s);
+    const set = sets.get(kind, v, pxN, pxM, mat);
+    set.add(_m, size);
+    bump(kind);
+  };
+  const det = engine.quality.detail;
+  const dens = IS_TEST ? 1 : engine.quality.density;
+  // ---- 藤萝：1.5 m 单元铺满挂点范围；上缘参差（上排随机缺块），石面与上排带垂下的藤缕
+  const U = 1.5;
+  for (const sl of S.vine || []) {
+    const [w, h] = Array.isArray(sl.size) ? sl.size : [sl.size || U, sl.size || U];
+    const f = (sl.facing ?? 180) * D2R, rotY = Math.PI - f;
+    const nrm = [Math.sin(f), -Math.cos(f)], tx = [Math.cos(rotY), -Math.sin(rotY)];
+    const [x0, y0, z0] = sl.pos;
+    if (sl.host === 'column') {
+      const r = Math.max(0.06, w / 2);
+      const key = 'vcol' + Math.round(r * 50);
+      if (!sets.lib[key]) sets.lib[key] = [0, 1].map((i) => [GD.vineColumn(new RNG(key + i), { r, h: U, detail: det }), GD.vineColumn(new RNG(key + i), { r, h: U, detail: 0.3 })]);
+      const n = Math.max(1, Math.round(h / U)), sy = h / (n * U);
+      for (let k = 0; k < n; k++) inst(key, rng.int(0, 1), x0, y0 + k * U * sy, z0, rng.range(0, 6.28), 1, sy, 1, U * sy, 40, 5, FM.vine);
+      bump('vine-slot');
+      continue;
+    }
+    const nx = Math.max(1, Math.round(w / U)), ny = Math.max(1, Math.round(h / U));
+    const sx = w / (nx * U), sy = h / (ny * U);
+    // 石面不平：藤片退进石内 0.1 m，叶片前后错落（depth 0.12），露在石外的像从石隙里长出来
+    const off = sl.host === 'rock' ? -0.1 : 0.02;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (j > 0 && rng.random() < 0.35 * (j / ny)) continue;
+      const top = j === ny - 1;
+      const hang = sl.host === 'rock' ? top || rng.chance(0.3) : top && rng.chance(0.35);
+      const lx = -w / 2 + (i + 0.5) * (w / nx);
+      const x = x0 + tx[0] * lx + nrm[0] * off, z = z0 + tx[1] * lx + nrm[1] * off, y = y0 + j * U * sy;
+      inst(hang ? 'vineHang' : 'vine', rng.int(0, hang ? 1 : 2), x, y, z, rotY, sx * rng.sign() * rng.range(0.95, 1.05), sy * rng.range(0.9, 1.05), 1, U * Math.max(sx, sy), 40, 5, FM.vine);
+    }
+    bump('vine-slot');
+  }
+  // ---- 异草：挂点圆内成丛
+  for (const sl of S.herb || []) {
+    const R = Math.max(0.3, Number(Array.isArray(sl.size) ? sl.size[0] : sl.size) || 1);
+    const kind = sl.kind || 'fragrant';
+    const per = kind === 'reed' ? 2.2 : kind === 'fern' ? 1.6 : 2.6;
+    const n = Math.min(220, Math.max(1, Math.round(Math.PI * R * R * per * dens)));
+    for (let k = 0; k < n; k++) {
+      const [dx, dz] = rng.disk();
+      const x = sl.pos[0] + dx * R, z = sl.pos[2] + dz * R;
+      // 铺地、院心、叠石上都可以长（"或穿石隙""萦砌盘阶"）；只避开房屋、墙、廊
+      if (!IS_TEST && F.query(x, z, 0.15, HERB_SOFT).length) continue;
+      const y = IS_TEST ? sl.pos[1] : surf.h(x, z);
+      if (!IS_TEST && Math.abs(y - sl.pos[1]) > 3) continue;
+      const s = rng.range(0.75, 1.2), rot = rng.range(0, 6.28);
+      if (kind === 'reed') inst('reed', rng.int(0, 2), x, y, z, rot, s, s * rng.range(0.85, 1.1), s, 2.0 * s, 40, 6);
+      else if (kind === 'fern') inst('fern', rng.int(0, 1), x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
+      else inst('herbF', rng.random() < 0.55 ? 0 : rng.int(1, 3), x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
+    }
+    bump('herb-slot');
+  }
+  // ---- 田畦
+  let fi = 0;
+  for (const sl of S.field || []) {
+    const F = buildField(sl, { rng: new RNG('flora-field-' + fi++) });
+    root.add(F.group);
+    const rotF = Math.PI - (sl.facing ?? 180) * D2R;
+    for (const p of F.plants) {
+      const [x, z] = fieldToWorld(sl, p.x, p.z), y = sl.pos[1] + p.y;
+      const rot = rng.range(0, 6.28), s = rng.range(0.85, 1.15);
+      switch (p.crop) {
+        case 'rice': if (IS_TEST || camD3(x, y, z) < 26) inst('rice', rng.int(0, 2), x, y, z, rot, s, s, s, 0.2, 12, 5); break;
+        case 'cabbage': inst('cabbage', rng.int(0, 1), x, y, z, rot, s, s, s, 0.3, 10, 2.5); break;
+        case 'scallion': inst('scallion', 0, x, y, z, rotF + rng.range(-0.03, 0.03), 1, s, 1, 0.5, 10, 2.5); break;
+        case 'chive': inst('scallion', 0, x, y, z, rotF + rng.range(-0.03, 0.03), 1, 0.65 * s, 1, 0.5, 10, 2.5); break;
+        case 'rape': inst('rape', rng.int(0, 1), x, y, z, rot, s, s, s, 0.7, 14, 3); break;
+        case 'peony': inst('peony', rng.int(0, 4), x, y, z, rot, s, s, s, 0.9, 30, 4); break;
+        case 'shaoyao': inst('shaoyao', rng.int(0, 2), x, y, z, rot, s, s, s, 0.8, 24, 4); break;
+        default: inst('flower', rng.int(0, 2), x, y, z, rot, s * 1.6, s * 1.6, s * 1.6, 0.3, 8, 2.5);
+      }
+    }
+    bump('field-' + (sl.kind || 'veg'));
+  }
 }
 
 // ------------------------------------------------------------------ 测试
@@ -465,6 +581,20 @@ export async function test(engine) {
   add('urn', { pos: [-6.6, 0, 1], facing: 180, tag: 'hall' });
   add('urn', { pos: [-7.7, 0, 1], facing: 180, tag: 'hall' });
   add('specimen_tree', { pos: [2, 0, 1], species: 'pine' });
+  // 第 1 轮：藤萝（墙 / 石 / 柱）、异草、田畦挂点
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 3, 16).translate(0, 1.5, 0), new THREE.MeshStandardMaterial({ color: 0x5a1810, roughness: 0.6 }));
+  col.position.set(5, 0, -1); engine.scene.add(col);
+  const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 2).scale(1.2, 1.1, 0.8).translate(0, 0.9, 0), new THREE.MeshStandardMaterial({ color: 0x8a8478, roughness: 0.9, flatShading: true }));
+  rock.position.set(-7, 0, -1.5); engine.scene.add(rock);
+  add('vine', { pos: [-1.5, 0, -2.7], facing: 180, size: [4.5, 2.5], tag: 'vine', host: 'wall' });
+  add('vine', { pos: [5, 0, -1], facing: 180, size: [0.3, 3], tag: 'vine', host: 'column' });
+  add('vine', { pos: [-7, 0.2, -0.6], facing: 180, size: [2.4, 1.6], tag: 'vine', host: 'rock' });
+  add('herb', { pos: [-9.5, 0, 3.5], size: 1.4, tag: 'herb', kind: 'fragrant' });
+  add('herb', { pos: [-5.5, 0, 2.2], size: 0.9, tag: 'herb', kind: 'fern' });
+  add('herb', { pos: [11, 0, 1], size: 1.6, tag: 'herb', kind: 'reed' });
+  add('field', { pos: [20, 0, 4], facing: 180, size: [8, 10], tag: 'field', kind: 'rice' });
+  add('field', { pos: [29.5, 0, 4], facing: 180, size: [7, 8], tag: 'field', kind: 'veg' });
+  add('field', { pos: [37.5, 0, 4], facing: 180, size: [5, 6], tag: 'field', kind: 'flower' });
   await build(engine);
   return {
     views: [
@@ -473,6 +603,11 @@ export async function test(engine) {
       { pos: [6, 1.6, 8.5], target: [6, 0.2, 5], fov: 40 },       // 2 菜畦
       { pos: [-6.6, 1.5, 4], target: [-6.6, 0.8, 1], fov: 40 },   // 3 盆栽
       { pos: [1.5, 0.6, 0.2], target: [0, 0.1, -2.5], fov: 45 },  // 4 墙根
+      { pos: [-1, 1.8, 4.5], target: [-3, 1.2, -2], fov: 55 },    // 5 藤萝：攀墙、绕柱、垂石
+      { pos: [-6, 1.6, 8], target: [-7, 0.4, 2.5], fov: 55 },    // 6 异草：香草、蕨；右后芦苇
+      { pos: [28, 9, 20], target: [28, 0, 3], fov: 50 },         // 7 田畦俯瞰：秧田、菜畦、花畦
+      { pos: [21, 1.4, 10.5], target: [20, 0.2, 5], fov: 50 },   // 8 秧田近景
+      { pos: [28, 70, 80], target: [28, 0, 3], fov: 20 },        // 9 田畦远景（着色器色带）
     ],
   };
 }

@@ -6,23 +6,60 @@
 //   （tag 'yellowstone' 或 kind 'yellow' → 黄石叠石堆；其余 → 太湖石峰石组）
 // 写出：engine.registry.rockery = { revetLength, counts, tris, shore: 岸线折线 }
 import * as THREE from 'three';
+import * as L from '../world/layout.js';
 import { loadLibrary } from '../rockery/library.js';
 import { RockBatch } from '../rockery/batch.js';
 import { revetment, taihuGroup, yellowBand, steps, shoreCluster, yellowPile } from '../rockery/compose.js';
 import { buildWorldRockery } from '../rockery/world.js';
 import { proceduralMaterial } from '../core/materials.js';
+import { taihuMaterial } from '../materials/stone.js';
+import { loadOrBuild } from '../core/cache.js';
+import { rangeSpecs, buildRangeGeometry, rangeInfo, rangeBakeName } from '../rockery/cuizhang.js';
 
 export async function build(engine) {
   const t0 = performance.now();
   const lib = await loadLibrary(engine.quality.name);
   const t1 = performance.now();
   const batch = new RockBatch(lib);
+  // 翠嶂：整座 SDF 叠石山（先登记占地，驳岸、峰石、植被都让开）
+  const cz = await buildCuizhang(engine);
   const info = buildWorldRockery(engine, batch);
   batch.flush(engine, 'rockery');
   const t2 = performance.now();
-  engine.registry.rockery = { ...info, instances: batch.count, tris: batch.tris };
+  engine.registry.rockery = { ...info, instances: batch.count, tris: batch.tris + cz.tris, cuizhang: cz.info };
   console.log(`[rockery] library ${Math.round(t1 - t0)} ms, placement ${Math.round(t2 - t1)} ms; ${batch.count} stones, ${(batch.tris / 1e6).toFixed(2)} M tris; ` +
-    `revetment ${Math.round(info.revetLength)} m, shore clusters ${info.clusters}, hill faces ${info.bands}, peaks ${info.peaks}; scarps [${(info.scarps || []).join(", ")}]; revet styles ${JSON.stringify(info.revetStyles || {})}`);
+    `rock ranges ${(cz.tris / 1e3).toFixed(0)} k tris ${cz.ms} ms; riffle stones ${info.riffles || 0}; revetment ${Math.round(info.revetLength)} m, shore clusters ${info.clusters}, hill faces ${info.bands}, peaks ${info.peaks}; scarps [${(info.scarps || []).join(", ")}]; revet styles ${JSON.stringify(info.revetStyles || {})}`);
+}
+
+// ------------------------------------------------------------------ 翠嶂与陡坎石壁（SDF 叠石山）
+// 第十七回"白石崚嶒……上面苔藓成斑，藤萝掩映"：翠嶂用灰白的太湖石（白石）、青苔加重；
+// 凸碧南坎等土山陡坎用偏暖的黄石色（ART_BIBLE"土山上黄石点缀"）。
+// 对外：engine.registry.cuizhang = { mirrorStone:{pos,facing,size,text}, path, cave, footprint, mesh }；
+//       挂点 engine.slots.plaque（镜面白石"曲径通幽"，第 2 轮题额）、vine（藤萝，host 'rock'）、herb（石脚蕨草）。
+async function buildCuizhang(engine) {
+  const t0 = performance.now();
+  const q = engine.quality.name === 'preview' ? 'preview' : 'high';
+  const white = taihuMaterial({ c0: [0.30, 0.305, 0.29], c1: [0.205, 0.215, 0.205], c2: [0.36, 0.365, 0.35], moss: 1.0, lichen: 0.45, streaks: 0.7, variation: 0 });
+  white.name = 'stoneCuizhang';
+  const warm = taihuMaterial({ c0: [0.215, 0.18, 0.135], c1: [0.15, 0.13, 0.10], c2: [0.25, 0.23, 0.2], moss: 0.9, lichen: 0.6, streaks: 0.7, variation: 0 });
+  warm.name = 'stoneScarp';
+  const fpr = engine.footprints, sl = engine.slots;
+  let tris = 0, czInfo = null;
+  for (const spec of rangeSpecs()) {
+    const geo = await loadOrBuild(rangeBakeName(spec, q), () => buildRangeGeometry(spec, q));
+    const mesh = new THREE.Mesh(geo, spec.name === 'cuizhang' ? white : warm);
+    mesh.name = 'range:' + spec.name;
+    engine.add(mesh, { castShadow: true, receiveShadow: true });
+    tris += geo.index.count / 3;
+    const info = rangeInfo(spec);
+    for (const f of info.footprint) fpr.addCircle(f.x, f.z, f.r, 'rockface');
+    (sl.vine ||= []).push(...info.vines);
+    (sl.herb ||= []).push(...info.herbs);
+    if (info.path) fpr.addPath(info.path, 1.3, 'rockery');
+    if (info.mirrorStone) (sl.plaque ||= []).push({ pos: info.mirrorStone.pos, facing: 180, size: info.mirrorStone.size, tag: 'plaque', text: '曲径通幽', kind: 'stone', site: 'cuizhang' });
+    if (spec.name === 'cuizhang') { czInfo = info; engine.registry.cuizhang = { mirrorStone: info.mirrorStone, path: info.path, cave: info.cave, footprint: info.footprint, mesh }; }
+  }
+  return { tris, ms: Math.round(performance.now() - t0), info: czInfo };
 }
 
 // ------------------------------------------------------------------ 独立测试场景
@@ -65,18 +102,14 @@ function testTerrain(engine) {
 }
 
 // 全园检视视角（?test=rockery&params=world=1&view=n）：在完整世界里近看叠石
+const CZ0 = L.SITES.cuizhang.center, LX0 = L.SITES.luxue.center;
 const WORLD_VIEWS = [
-  { pos: [130, 38, 470], target: [40, 6, 395], fov: 40 },      // 0 正大光明殿后寿山：峰石林、叠石
-  { pos: [45, 14, 70], target: [0, 1.5, 116], fov: 45 },        // 1 九州清晏岛北岸驳岸
-  { pos: [860, 14, -5], target: [822, 2, -40], fov: 45 },        // 2 蓬岛瑶台驳岸与湖岸点石
-  { pos: [40, 30, -250], target: [-15, 8, -320], fov: 45 },      // 3 上下天光后的土岗：黄石石面
-  { pos: [820, 30, -280], target: [752, 6, -322], fov: 45 },     // 4 方壶胜境西岗峰石
-  // r2：叠山陡坎（heightfield.SCARPS）与金鱼池
-  { pos: [-4, 16, 452], target: [-22, 6, 410], fov: 50 },        // 5 寿山南坎
-  { pos: [-24, 16, -258], target: [-36, 7, -298], fov: 50 },     // 6 上下天光后山坎
-  { pos: [866, 30, -512], target: [878, 19, -549], fov: 50 },    // 7 方壶后山坎
-  { pos: [-150, 14, 26], target: [-176, 0, 0], fov: 50 },        // 8 坦坦荡荡金鱼池（地形下挖）
-  { pos: [-30, 14, 590], target: [10, 0, 558], fov: 50 },        // 9 金水河
+  { pos: [CZ0[0] + 6, 3.2, CZ0[1] + 26], target: [CZ0[0], 5.5, CZ0[1]], fov: 50 },              // 0 翠嶂南面（正门内看）：白石崚嶒、洞口、镜面石
+  { pos: [CZ0[0] - 3.2, 2.0, CZ0[1] + 10], target: [CZ0[0] + 1, 2.4, CZ0[1]], fov: 60 },        // 1 曲径通幽：洞口近景
+  { pos: [CZ0[0] - 12, 6, CZ0[1] - 22], target: [CZ0[0], 4, CZ0[1] - 4], fov: 50 },             // 2 翠嶂北面（出洞）
+  { pos: [24, 3.2, 116], target: [10, 0.2, 104], fov: 50 },                                     // 3 石矶：清溪泻雪
+  { pos: [-10, 9, -96], target: [14, 4, -128], fov: 50 },                                       // 4 凸碧南坎石壁与凹晶池
+  { pos: [LX0[0] + 22, 4, LX0[1] + 34], target: [LX0[0], 0.6, LX0[1] + 18], fov: 50 },          // 5 芦雪庵河滩芦苇
 ];
 
 export async function test(engine) {

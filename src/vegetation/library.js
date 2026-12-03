@@ -1,11 +1,13 @@
 // 变体库：构建全部树种的变体（每个 4 级几何 LOD + 1 级 billboard）并登记到 VegSystem。
+// 第 1 轮 flora：新增大观园花木 apricot 杏、plum 梅、crabapple 西府海棠、pear 梨、osmanthus 桂花、magnolia 玉兰、banana 芭蕉。
 // 改写自 athenaion src/vegetation/library.js（MIT，见 NOTICE）。变体数量按 engine.quality.detail 缩放。
 import { buildTree } from './trees.js';
 import { buildPine, PINE_STYLES } from './pine.js';
 import { buildJuniper, JUNIPER_STYLES } from './juniper.js';
 import { buildWillow } from './willow.js';
 import { buildBamboo } from './bamboo.js';
-import { coniferAtlas, leafAtlas, willowAtlas, CON, LEAF, WILLOW, GRID, stripRect } from './atlas.js';
+import { buildBanana } from './banana.js';
+import { coniferAtlas, leafAtlas, willowAtlas, bloomAtlas, CON, LEAF, WILLOW, BLOOM, GRID, stripRect } from './atlas.js';
 import { billboardQuad, cellRect } from './util.js';
 import { foliageMaterials, barkMaterial, billboardMaterial } from '../materials/foliage.js';
 
@@ -20,27 +22,37 @@ const PX = {
   bamboo: [90, 36, 14, 6],
   shrub: [40, 16, 7, 4],
   thicket: [55, 20, 8, 4],
+  // 第 1 轮 flora：大观园花木
+  apricot: [85, 34, 14, 6], plum: [80, 32, 14, 6], crabapple: [85, 34, 14, 6], pear: [100, 40, 16, 7],
+  osmanthus: [70, 28, 12, 5], magnolia: [110, 44, 18, 7], banana: [70, 28, 12, 5],
 };
+/** 花木（bloomAtlas） */
+const BLOOM_SP = new Set(['apricot', 'plum', 'crabapple', 'pear', 'osmanthus', 'magnolia', 'banana']);
 export const SPECIES_LIST = Object.keys(PX);
 
 export function buildLibrary(sys, engine) {
   const t0 = performance.now();
   const hi = engine.quality.detail >= 1;
-  const con = coniferAtlas(), leaf = leafAtlas(), wil = willowAtlas();
+  const con = coniferAtlas(), leaf = leafAtlas(), wil = willowAtlas(), bloom = bloomAtlas();
+  // 雪景开关（第 3 轮雪景方案）：registry.plumBloom 或 URL ?plumBloom=1 → 梅画成满枝红梅、无叶
+  const plumBloom = !!(engine.registry?.plumBloom || engine.params?.get?.('plumBloom'));
   const lib = Object.fromEntries(SPECIES_LIST.map((k) => [k, []]));
   const counts = hi
-    ? { pine: 6, baipi: 3, bai: 6, willow: 5, huai: 4, elm: 3, ginkgo: 2, wutong: 2, peach: 3, bamboo: 3, shrub: 5, thicket: 3 }
-    : { pine: 4, baipi: 2, bai: 4, willow: 3, huai: 3, elm: 2, ginkgo: 2, wutong: 2, peach: 2, bamboo: 2, shrub: 3, thicket: 2 };
-  const atlasOf = (sp) => (sp === 'pine' || sp === 'baipi' || sp === 'bai' ? con : sp === 'willow' ? wil : leaf);
+    ? { pine: 6, baipi: 3, bai: 6, willow: 5, huai: 4, elm: 3, ginkgo: 2, wutong: 2, peach: 3, bamboo: 3, shrub: 5, thicket: 3, apricot: 4, plum: 3, crabapple: 3, pear: 3, osmanthus: 2, magnolia: 2, banana: 4 }
+    : { pine: 4, baipi: 2, bai: 4, willow: 3, huai: 3, elm: 2, ginkgo: 2, wutong: 2, peach: 2, bamboo: 2, shrub: 3, thicket: 2, apricot: 3, plum: 2, crabapple: 2, pear: 2, osmanthus: 2, magnolia: 2, banana: 3 };
+  const atlasOf = (sp) => (BLOOM_SP.has(sp) ? bloom : sp === 'pine' || sp === 'baipi' || sp === 'bai' ? con : sp === 'willow' ? wil : leaf);
   // billboard 用的不透明密实面
   const bbRect = {
     pine: cellRect(CON.pinePatch, GRID, 0.1), baipi: cellRect(CON.baipiPatch, GRID, 0.1), bai: cellRect(CON.baiPatch[0], GRID, 0.1),
     willow: stripRect(WILLOW.patch, 0.1), huai: cellRect(LEAF.huaiPatch, GRID, 0.1), elm: cellRect(LEAF.huaiPatch, GRID, 0.1),
     ginkgo: cellRect(LEAF.ginkgoPatch, GRID, 0.1), wutong: cellRect(LEAF.wutongPatch, GRID, 0.1), peach: cellRect(LEAF.peachPatch, GRID, 0.1),
     bamboo: cellRect(LEAF.bambooPatch, GRID, 0.1), shrub: cellRect(LEAF.shrubPatch, GRID, 0.1), thicket: cellRect(LEAF.shrubPatch, GRID, 0.1),
+    apricot: cellRect(BLOOM.apricotPatch, GRID, 0.1), plum: cellRect(plumBloom ? BLOOM.crabapplePatch : BLOOM.plumPatch, GRID, 0.1),
+    crabapple: cellRect(BLOOM.crabapplePatch, GRID, 0.1), pear: cellRect(BLOOM.pearPatch, GRID, 0.1), osmanthus: cellRect(BLOOM.osmanthusPatch, GRID, 0.1),
+    magnolia: cellRect(BLOOM.magnoliaPatch, GRID, 0.1), banana: cellRect(BLOOM.bananaPatch, GRID, 0.1),
   };
   // billboard 宽度系数（相对冠半径）
-  const bbW = { pine: 1.0, baipi: 0.95, bai: 1.05, willow: 1.0, bamboo: 0.9, shrub: 1.0, thicket: 1.0 };
+  const bbW = { pine: 1.0, baipi: 0.95, bai: 1.05, willow: 1.0, bamboo: 0.9, shrub: 1.0, thicket: 1.0, banana: 0.9 };
   const tris0 = {};
   for (const sp of SPECIES_LIST) {
     const atlas = atlasOf(sp);
@@ -52,13 +64,15 @@ export function buildLibrary(sys, engine) {
       else if (sp === 'bai') { style = JUNIPER_STYLES[i % JUNIPER_STYLES.length]; t = buildJuniper(1000 + i * 17, style); }
       else if (sp === 'willow') t = buildWillow(500 + i * 23);
       else if (sp === 'bamboo') t = buildBamboo(700 + i * 29);
+      else if (sp === 'banana') t = buildBanana(900 + i * 13);
+      else if (sp === 'plum' && plumBloom) t = buildTree(sp, 200 + i * 31, { spec: { leafCells: BLOOM.plumRed, patch: BLOOM.crabapplePatch, inner: 0.25 } });
       else t = buildTree(sp, 200 + i * 31);
       t.lods[4] = { bb: billboardQuad(t.H, t.R * (bbW[sp] ?? 0.95), bbRect[sp]), tris: 2 };
       tris0[sp] = Math.max(tris0[sp] || 0, t.lods[0].tris);
       lib[sp].push(sys.addVariant({
         name: `${sp}${style ? '-' + style : ''}-${i}`, kind: sp, style, lods: t.lods, H: t.H, R: t.R, px: PX[sp],
         cullPx: sp === 'shrub' ? 1.2 : 0.8,
-        shadowLod: sp === 'shrub' || sp === 'thicket' || sp === 'peach' ? 1 : 2,
+        shadowLod: sp === 'shrub' || sp === 'thicket' || sp === 'peach' || sp === 'banana' ? 1 : 2,
         materials,
       }));
     }

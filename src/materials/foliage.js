@@ -463,3 +463,27 @@ export function windDepthMaterial(card = false) {
   _cache.set(key, m);
   return m;
 }
+
+// ---------------------------------------------------------------- 第 1 轮 flora 追加：大观园花木
+// 花木叶卡在 bloomAtlas 上画了真实花色（海棠胭脂粉、梨白、杏粉白），材质色取近中性灰，只靠 gain 定反照率：
+// 花瓣 ≈ 0.55–0.65、叶 ≈ 0.06–0.12（线性）。向阳梢的黄化压弱（否则粉花发黄）。桂花叶革质偏亮、粗糙度低；芭蕉透光强。
+Object.assign(SPECIES, {
+  crabapple: { amb: 1.1, gain: 1.75, up: 0.3, color: '#acaaa6', rough: 0.6, tip: [1.08, 1.06, 1.0], deep: [0.86, 0.93, 0.9], dry: [1.04, 1.0, 0.96], tipAmt: 0.35, deepK: 0.42, transl: 0.7, vari: 0.85 },
+  pear: { amb: 1.1, gain: 1.8, up: 0.3, color: '#b0b0ac', rough: 0.6, tip: [1.06, 1.06, 1.02], deep: [0.86, 0.93, 0.9], dry: [1.04, 1.0, 0.96], tipAmt: 0.3, deepK: 0.42, transl: 0.7, vari: 0.85 },
+  apricot: { amb: 1.1, gain: 1.75, up: 0.3, color: '#aeaaa6', rough: 0.6, tip: [1.08, 1.06, 1.0], deep: [0.86, 0.93, 0.9], dry: [1.05, 1.0, 0.95], tipAmt: 0.35, deepK: 0.42, transl: 0.7, vari: 0.9 },
+  plum: { amb: 1.1, gain: 1.8, up: 0.3, color: '#a0a48e', rough: 0.6, tip: [1.18, 1.16, 0.86], deep: [0.84, 0.95, 0.9], dry: [1.08, 1.02, 0.85], tipAmt: 0.5, deepK: 0.42, transl: 0.65, vari: 0.9 },
+  osmanthus: { amb: 1.05, gain: 1.95, up: 0.3, color: '#9aa08a', rough: 0.42, tip: [1.15, 1.12, 0.88], deep: [0.82, 0.95, 0.92], dry: [1.05, 1.02, 0.9], tipAmt: 0.45, deepK: 0.38, transl: 0.4, vari: 0.7 },
+  magnolia: { amb: 1.1, gain: 1.8, up: 0.3, color: '#9ea48a', rough: 0.55, tip: [1.18, 1.16, 0.86], deep: [0.84, 0.95, 0.9], dry: [1.08, 1.02, 0.85], tipAmt: 0.55, deepK: 0.44, transl: 0.75, vari: 0.85 },
+  banana: { amb: 1.1, gain: 1.55, up: 0.35, color: '#aab096', rough: 0.45, tip: [1.1, 1.1, 0.9], deep: [0.86, 0.95, 0.9], dry: [1.1, 1.04, 0.8], tipAmt: 0.3, deepK: 0.5, transl: 0.95, vari: 0.7 },
+});
+Object.assign(BARK, {
+  crabapple: { a: '#5e463c', b: '#463430', c: '#1e1614', lichen: '#7e7064', scale: [12.0, 7.0], plates: 0.12, rough: 0.8 },
+  pear: { a: '#54483e', b: '#3c322c', c: '#181412', lichen: '#86806e', scale: [9.0, 3.0], plates: 0.75, rough: 0.92 },
+  apricot: { a: '#5a3e34', b: '#422c26', c: '#1e1412', lichen: '#7e6e62', scale: [9.0, 5.0], plates: 0.3, rough: 0.8 },
+  plum: { a: '#4a3a32', b: '#342824', c: '#140e0c', lichen: '#7a7a62', scale: [10.0, 3.0], plates: 0.45, rough: 0.9 },
+  osmanthus: { a: '#8a847a', b: '#6a645a', c: '#3a3630', lichen: '#a09a86', scale: [6.0, 2.0], plates: 0.1, rough: 0.75 },
+  magnolia: { a: '#8c867c', b: '#6e685e', c: '#3c3832', lichen: '#a29c88', scale: [5.0, 1.5], plates: 0.08, rough: 0.7 },
+  // 芭蕉假茎：青绿底，纵向的褐色枯叶鞘条纹（lichen 色当作枯鞘）
+  banana: { a: '#8a9a52', b: '#5e7036', c: '#4a4428', lichen: '#8a7448', scale: [3.0, 0.35], plates: 0.0, rough: 0.55 },
+});
+Object.assign(BB_SHAPES, { crabapple: 1, pear: 1, apricot: 1, plum: 1, osmanthus: 1, magnolia: 6, banana: 5 });

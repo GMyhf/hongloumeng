@@ -6,6 +6,9 @@
 //   3. 园内：土山上松柏杂花；院落四周浓密环抱；水边柳桃；其余为成团的槐、榆、梧桐杂木与草坪空地；
 //      院内（台地内）按原著配置（潇湘馆竹、稻香村杏、秋爽斋梧桐、栊翠庵梅、蘅芜苑不种树…）；竹丛靠粉墙；林下灌木
 //   4. 园外：京城府邸、民居院落里零星的槐、榆、柳（避开 terrain/landmarks 登记的房屋占地），供鸟瞰
+// 第 1 轮 flora：花木细分（原著依据见 atlas.js 花木图集一节）——稻香村杏（第十七回"几百株杏花，如喷火蒸霞"）、潇湘馆梨与芭蕉、
+//   秋爽斋梧桐芭蕉、栊翠庵梅（第四十九回"十数株红梅"，暮春只有新叶）、省亲别墅玉兰（第十七回"青松拂檐，玉兰绕砌"）；
+//   院落中心与铺地不种（院心只在台地边缘 7 m 环带配景）；挂点树种别名见 ALIAS（库缺时按 ALIAS_FALLBACK 顶替，芭蕉不顶替成乔木）。
 import * as L from '../world/layout.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
 import * as HF from '../world/heightfield.js';
@@ -74,11 +77,21 @@ const ALIAS = {
   locust: 'huai', huai: 'huai', sophora: 'huai', '国槐': 'huai', willow: 'willow', '垂柳': 'willow', peach: 'peach', apricot: 'peach', plum: 'peach', '桃': 'peach',
   ginkgo: 'ginkgo', '银杏': 'ginkgo', wutong: 'wutong', parasol: 'wutong', '梧桐': 'wutong', baipi: 'baipi', lacebark: 'baipi', whitepine: 'baipi', '白皮松': 'baipi',
   elm: 'elm', '榆': 'elm', bamboo: 'bamboo', '竹': 'bamboo', shrub: 'shrub', thicket: 'thicket',
-  // r3：库里还没有的花木先用最接近的树形顶替（白玉兰、海棠 → 桃杏类小乔木；石榴 → 灌木）
-  magnolia: 'peach', '玉兰': 'peach', crabapple: 'peach', '海棠': 'peach', pomegranate: 'shrub', '石榴': 'shrub',
+  // 第 1 轮 flora：大观园花木（库里有专门树形的用专门树形，否则顶替为最接近的已有树形；见 ALIAS_FALLBACK）
+  apricot: 'apricot', '杏': 'apricot', '杏花': 'apricot', plum: 'plum', mei: 'plum', '梅': 'plum', '红梅': 'plum',
+  crabapple: 'crabapple', haitang: 'crabapple', '海棠': 'crabapple', '西府海棠': 'crabapple',
+  pear: 'pear', '梨': 'pear', '梨花': 'pear', banana: 'banana', bajiao: 'banana', plantain: 'banana', '芭蕉': 'banana',
+  osmanthus: 'osmanthus', guihua: 'osmanthus', '桂': 'osmanthus', '桂花': 'osmanthus',
+  magnolia: 'magnolia', yulan: 'magnolia', '玉兰': 'magnolia', pomegranate: 'shrub', '石榴': 'shrub',
+  jujube: 'elm', zao: 'elm', '枣': 'elm', mulberry: 'elm', '桑': 'elm',
 };
+/** 库里缺某树种时退回的已有树形（芭蕉不顶替成乔木：退回灌木） */
+const FLOWER = new Set(['peach', 'apricot', 'plum', 'crabapple', 'pear', 'osmanthus', 'magnolia', 'banana']);
+const ALIAS_FALLBACK = { apricot: 'peach', plum: 'peach', crabapple: 'peach', pear: 'peach', magnolia: 'peach', osmanthus: 'huai', banana: 'shrub' };
+const resolveSp = (sp, lib) => (lib[sp]?.length ? sp : (ALIAS_FALLBACK[sp] && lib[ALIAS_FALLBACK[sp]]?.length ? ALIAS_FALLBACK[sp] : sp));
 // 树干间距（米，按单位尺度）
-const OCC_R = { pine: 3.0, baipi: 2.8, bai: 1.6, willow: 3.2, huai: 3.3, elm: 3.0, ginkgo: 2.4, wutong: 2.8, peach: 1.8, bamboo: 2.0, shrub: 0.9, thicket: 2.4 };
+const OCC_R = { pine: 3.0, baipi: 2.8, bai: 1.6, willow: 3.2, huai: 3.3, elm: 3.0, ginkgo: 2.4, wutong: 2.8, peach: 1.8, bamboo: 2.0, shrub: 0.9, thicket: 2.4,
+  apricot: 2.0, plum: 1.8, crabapple: 1.8, pear: 2.4, magnolia: 2.0, osmanthus: 2.0, banana: 1.2 };
 
 export function scatterWorld(engine, sys, lib) {
   const t0 = performance.now();
@@ -102,15 +115,17 @@ export function scatterWorld(engine, sys, lib) {
   const prot = SHOTS.map((s) => {
     const dx = s.target[0] - s.pos[0], dz = s.target[2] - s.pos[2], d = Math.hypot(dx, dz);
     const low = s.pos[1] - heightAt(s.pos[0], s.pos[2]) < 20;
-    return { x: s.pos[0], z: s.pos[2], ux: dx / d, uz: dz / d, d, low, tan: Math.tan((s.fov * Math.PI) / 360) * (16 / 9) * 0.62 };
+    // 第 1 轮：俯视的院落镜头（3–6、9 等，机位 < 150 m）前景的中间 ~45% 画幅也不种随机树（镜头 5 右前一株大槐遮住蘅芜苑东半）
+    const mid = !low && d < 150;
+    return { x: s.pos[0], z: s.pos[2], ux: dx / d, uz: dz / d, d, low, mid, tan: Math.tan((s.fov * Math.PI) / 360) * (16 / 9) * (low ? 0.62 : 0.45) };
   });
   const shotBlocked = (x, z, r) => {
     for (const p of prot) {
       const dx = x - p.x, dz = z - p.z;
       if (dx * dx + dz * dz < (25 + r) ** 2) return true;
-      if (!p.low) continue;
+      if (!p.low && !p.mid) continue;
       const a = dx * p.ux + dz * p.uz;
-      if (a < 0 || a > p.d - 12) continue;
+      if (a < 0 || a > (p.low ? p.d - 12 : p.d * 0.6)) continue;
       const b = Math.abs(-dx * p.uz + dz * p.ux);
       if (b < a * p.tan + r) return true;
     }
@@ -149,6 +164,11 @@ export function scatterWorld(engine, sys, lib) {
     bai: () => vary(0.82, 1.08, [0.95, 1.03, 0.96, 1.03, 0.94, 1.06]),
     willow: () => vary(0.88, 1.06, [0.96, 1.05, 0.97, 1.03, 0.9, 1.02]),   // r4：橄榄绿，少黄
     peach: () => vary(0.92, 1.08, [0.96, 1.05, 0.96, 1.04, 0.92, 1.04]),
+    // 花木：偏色收窄（粉白花不被染黄、染灰）
+    apricot: () => vary(0.94, 1.06, [0.97, 1.03, 0.97, 1.03, 0.96, 1.03]),
+    crabapple: () => vary(0.94, 1.06, [0.97, 1.03, 0.97, 1.03, 0.96, 1.03]),
+    pear: () => vary(0.94, 1.06, [0.98, 1.02, 0.98, 1.02, 0.97, 1.03]),
+    banana: () => vary(0.92, 1.06, [0.96, 1.04, 0.97, 1.03, 0.92, 1.02]),
     def: () => vary(0.84, 1.12, [0.94, 1.06, 0.95, 1.04, 0.86, 1.02]),
   };
   /** 林分偏色（r2）：阔叶按 ~150 m 的斑块在黄绿 / 浓绿 / 灰绿之间变化，松柏在蓝绿 / 墨绿之间 */
@@ -157,6 +177,7 @@ export function scatterWorld(engine, sys, lib) {
     let k;
     if (sp === 'pine' || sp === 'bai' || sp === 'baipi') k = [1 - 0.05 * a, 1 + 0.02 * a, 1 + 0.07 * a];
     else if (sp === 'willow') k = [1 + 0.06 * a, 1 + 0.04 * a, 1 - 0.08 * a];
+    else if (sp === 'apricot' || sp === 'crabapple' || sp === 'pear') k = [1 + 0.03 * a, 1 + 0.02 * a, 1 - 0.03 * a];
     else k = [1 + 0.1 * a + 0.05 * b, 1 + 0.05 * a, 1 - 0.12 * a - 0.04 * b];
     const l = 1 + 0.08 * b;
     return [t[0] * k[0] * l, t[1] * k[1] * l, t[2] * k[2] * l];
@@ -182,6 +203,7 @@ export function scatterWorld(engine, sys, lib) {
    * 返回是否成功
    */
   const plant = (sp, x, z, s, o = {}) => {
+    sp = resolveSp(sp, lib);
     const set = lib[sp];
     if (!set || !set.length) return false;
     const v = o.variant ?? set[Math.floor(R.random() * set.length)];
@@ -224,11 +246,13 @@ export function scatterWorld(engine, sys, lib) {
   }
   for (const s of slotList) {
     const key = String(s.species ?? s.tag ?? 'huai').toLowerCase();
-    const sp = ALIAS[key] || ALIAS[s.species] || (lib[key] ? key : 'huai');
+    const sp = resolveSp(ALIAS[key] || ALIAS[s.species] || (lib[key] ? key : 'huai'), lib);
     const set = lib[sp];
     const v = set[hashString(`${s.pos[0].toFixed(1)},${s.pos[2].toFixed(1)}`) % set.length];
     // size：≥ 3 视为树高（米）；< 3 视为相对尺度（jiuzhou 的挂点用 0.8–1.2 这样的倍数）
-    let sc = s.size ? (s.size >= 3 ? clamp(s.size / v.H, 0.35, 2.2) : clamp(s.size, 0.5, 1.6) * R.range(0.92, 1.08)) : R.range(0.9, 1.1);
+    // 芭蕉、灌木矮：size ≥ 1.2 即视为高度
+    const hMin = sp === 'banana' || sp === 'shrub' ? 1.2 : 3;
+    let sc = s.size ? (s.size >= hMin ? clamp(s.size / v.H, 0.35, 2.2) : clamp(s.size, 0.5, 1.6) * R.range(0.92, 1.08)) : R.range(0.9, 1.1);
     plant(sp, s.pos[0], s.pos[2], sc, { y: s.pos[1], force: true, variant: v });
     tag.slot++;
     // r2：竹挂点扩成一小片（3–6 丛，贴着挂点四周，地面高沿用挂点 y）
@@ -274,8 +298,11 @@ export function scatterWorld(engine, sys, lib) {
     const px = x + nx * off, pz = z + nz * off;
     const yaw = Math.atan2(nz, -nx); // 局部 +X（倾斜方向）朝向水面
     const r = R.random();
-    const sp = r < 0.62 ? 'willow' : r < 0.9 ? 'peach' : 'huai';  // 沁芳溪：柳间夹桃（落红成阵）
-    if (plant(sp, px, pz, sizeOf(sp), { yaw: sp === 'willow' ? yaw + R.range(-0.5, 0.5) : undefined, crownK: 0.55, occK: 0.85 })) tag.shore++;
+    const sp = r < 0.7 ? 'willow' : r < 0.92 ? 'peach' : 'huai';  // 沁芳溪：柳间夹桃（第二十三回"落红成阵"）
+    const o = { yaw: sp === 'willow' ? yaw + R.range(-0.5, 0.5) : undefined, crownK: 0.55, occK: 0.85 };
+    if (plant(sp, px, pz, sizeOf(sp), o)) tag.shore++;
+    // 第 1 轮：被占（路、院墙、邻树）时退后再试一次，岸线的柳带更连贯
+    else { const off2 = R.range(3.5, 5.5); if (plant(sp, x + nx * off2, z + nz * off2, sizeOf(sp), o)) tag.shore++; }
   };
   if (shores && shores.length) {
     for (const sh of shores) {
@@ -316,19 +343,23 @@ export function scatterWorld(engine, sys, lib) {
   const GH = L.GARDEN.half, GC = L.GARDEN.center;
   // 院内（台地内）按原著配置。null = 院内不种乔木（蘅芜苑"一株花木也无"，只有异草藤萝，由 flora 负责）。
   // 库里暂缺的树种先用相近树形顶替：海棠、杏、梨、梅 → peach（桃杏类小乔木），芭蕉 → 待 flora 代理新增
+  // 第 1 轮 flora：花木细分（杏、梨、梅、芭蕉、玉兰），库里有专门树形
+  // 院中的孤植/对植（怡红院一树海棠、藕香榭两棵桂花等）由景区挂点给出，这里只做随机配景，不再随机种海棠
   const COURT_W = {
     '正门': { pine: 30, huai: 30, bai: 20 },
-    '潇湘馆': { bamboo: 80, peach: 8 },                         // 千百竿翠竹；后院梨花
-    '怡红院': { peach: 34, willow: 22, huai: 8, bamboo: 4 },     // 西府海棠；绿柳周垂
-    '稻香村': { peach: 60, elm: 12, willow: 10, huai: 6 },       // 数百株杏花
+    '潇湘馆': { bamboo: 80, pear: 5, banana: 4 },               // 千百竿翠竹；后院梨花芭蕉
+    '怡红院': { willow: 34, huai: 10, banana: 6, bamboo: 4 },    // 绿柳周垂（蕉棠由挂点种）
+    '稻香村': { apricot: 70, elm: 10, willow: 8, huai: 4 },      // 几百株杏花，如喷火蒸霞（桑榆 → elm）
     '蘅芜苑': null,
-    '秋爽斋': { wutong: 44, bamboo: 10, peach: 8 },              // 梧桐
-    '省亲别墅': { pine: 30, baipi: 22, bai: 18, huai: 14 },
-    '栊翠庵': { peach: 50, bai: 20, pine: 12 },                  // 红梅十数株
-    '紫菱洲': { willow: 40, peach: 20, huai: 10 },
-    '暖香坞': { bamboo: 24, peach: 20, pine: 10 },
-    '芦雪庵': { willow: 20, peach: 10 },
+    '秋爽斋': { wutong: 44, banana: 12, bamboo: 8 },             // 梧桐芭蕉
+    '省亲别墅': { pine: 30, baipi: 22, bai: 18, magnolia: 12, huai: 8 },  // 青松拂檐，玉兰绕砌
+    '栊翠庵': { plum: 55, bai: 20, pine: 12 },                   // 红梅十数株（暮春只有新叶）
+    '紫菱洲': { willow: 40, peach: 12, huai: 10 },
+    '暖香坞': { bamboo: 24, plum: 12, pine: 10 },
+    '芦雪庵': { willow: 20, peach: 6 },
   };
+  /** 院落中心留空：台地内只在离台地边缘 COURT_EDGE m 的环带里随机配景；成片栽植的院子例外 */
+  const COURT_EDGE = 7, COURT_FILL = new Set(['潇湘馆', '稻香村']);
   const padName = (x, z) => {
     for (const p of HF.PADS || []) {
       const b = p.bb;
@@ -338,11 +369,11 @@ export function scatterWorld(engine, sys, lib) {
     return null;
   };
   const W = {
-    hill: { pine: 40, bai: 14, huai: 10, elm: 6, baipi: 6, peach: 16, ginkgo: 2, wutong: 3 },
+    hill: { pine: 40, bai: 14, huai: 10, elm: 6, baipi: 6, peach: 8, apricot: 6, plum: 2, ginkgo: 2, wutong: 3 },
     rim: { huai: 22, elm: 10, willow: 12, pine: 14, bai: 10, peach: 14, wutong: 8, ginkgo: 3, bamboo: 4 },
     court: { huai: 20, pine: 14, bai: 12, peach: 20, wutong: 10, ginkgo: 4, bamboo: 6 },
     wet: { willow: 56, peach: 22, huai: 8, elm: 6, wutong: 3 },
-    grove: { huai: 24, elm: 16, willow: 12, peach: 16, pine: 12, wutong: 8, bai: 6, ginkgo: 3 },
+    grove: { huai: 24, elm: 16, willow: 12, peach: 10, apricot: 4, pear: 2, pine: 12, wutong: 8, bai: 6, ginkgo: 3 },
   };
   for (let gx = GC[0] - GH[0]; gx < GC[0] + GH[0]; gx += cell) {
     for (let gz = GC[1] - GH[1]; gz < GC[1] + GH[1]; gz += cell) {
@@ -363,6 +394,7 @@ export function scatterWorld(engine, sys, lib) {
         // 台地（院落）内：建筑在时只在空处点植；建筑模块缺席时留空
         if (!archPresent) { rej.pad++; continue; }
         if (COURT_W[pn] === null) { rej.pad++; continue; }
+        if (pd < -COURT_EDGE && !COURT_FILL.has(pn)) { rej.pad++; continue; }
         dens = pn === '潇湘馆' ? 0.85 : 0.45; zone = 'court';
       } else if (hill > 0.15) {
         const pc = noiseB.fbm2(x / 16 + 1.7, z / 16 - 3.1, 2) + 0.3 * clump;
@@ -386,7 +418,7 @@ export function scatterWorld(engine, sys, lib) {
       let s = sizeOf(sp) * (zone === 'hill' ? (sp === 'pine' ? R.range(1.0, 1.25) : R.range(0.85, 1.05)) : 1);
       if (zone === 'grove' || zone === 'hill' || zone === 'wet') {
         const em = noiseC.fbm2(x / 40 - 2.3, z / 40 + 8.1, 2);
-        if (sp !== 'peach' && sp !== 'bamboo') s *= 1 + 0.35 * smoothstep(0.05, 0.45, em) - 0.12 * smoothstep(-0.1, -0.45, em);
+        if (!FLOWER.has(sp) && sp !== 'bamboo') s *= 1 + 0.35 * smoothstep(0.05, 0.45, em) - 0.12 * smoothstep(-0.1, -0.45, em);
       }
       const sc = zone === 'court' ? R.range(0.75, 1.0) : 1;
       const ck = zone === 'court' ? 0.62 : 0.6;

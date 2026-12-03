@@ -18,6 +18,7 @@ const CITY_O = `vec2(${f2(G.center[0] - G.half[0])}, ${f2(G.center[1] - G.half[1
 
 const HEAD = /* glsl */`
 uniform sampler2D uTerMask;
+uniform sampler2D uTerPath;   // 园路掩膜：R = 到中心线距离 / 6 m，G = 半宽 / 3 m
 uniform vec4 uTerBox;     // x0, z0, x1, z1
 float tRough;
 vec3 tBump;
@@ -71,7 +72,7 @@ float nL = cgVfbm2(xz * 0.0065, 4);                 // 150 m 级：干湿片区
 float nM = cgVfbm2(xz * 0.045 + 7.3, 4);            // 20 m 级：团块
 float nS = cgVfbm2(xz * 0.42 + 1.7, 3);             // 2 m 级：草丛
 vec3 lush = vec3(0.046, 0.084, 0.026);
-vec3 fresh = vec3(0.062, 0.098, 0.030);
+vec3 fresh = vec3(0.066, 0.104, 0.030);   // 暮春新草，略偏嫩黄绿
 vec3 dry = vec3(0.092, 0.094, 0.042);
 vec3 dark = vec3(0.030, 0.052, 0.020);
 vec3 grass = mix(lush, fresh, smoothstep(0.3, 0.7, cgVfbm2(xz * 0.015 + 2.0, 3)));
@@ -93,8 +94,9 @@ vec3 shrubCol = mix(vec3(0.024, 0.037, 0.016), vec3(0.040, 0.052, 0.021), sv.z) 
 shrubCol = mix(shrubCol, vec3(0.055, 0.050, 0.024), step(0.9, sv.z) * 0.6);   // 少数偏黄褐的灌丛（黄栌、枯枝）
 // 团心是灌丛、丛间露草：明暗反差要够（镜头的自动曲线按分位拉伸，整体压暗只会被拉回来，读得出的是局部反差）
 // 灌丛冠内的自阴影平面贴图做不出来，折进反照率：团心有效反照率约为叶片的一半（与树冠在画面里的明度相当）
-grass = mix(grass * 1.12, shrubCol * 0.5, shrubZ * mix(0.08, 1.0, smoothstep(0.05, 0.55, shrubC)));
-grass *= 1.0 - 0.35 * shrubZ * smoothstep(0.35, 0.05, abs(shrubC - 0.2));   // 丛缘的荫蔽线
+// 第 1 轮（terrain-water）：园内土山是叠石土山上的花木草坡，不是野山灌丛——灌丛团块减到约一半、团缘荫蔽线减弱
+grass = mix(grass * 1.06, shrubCol * 0.6, 0.5 * shrubZ * mix(0.08, 1.0, smoothstep(0.05, 0.55, shrubC)));
+grass *= 1.0 - 0.12 * shrubZ * smoothstep(0.35, 0.05, abs(shrubC - 0.2));   // 丛缘的荫蔽线
 grass = mix(grass, dark, smoothstep(0.55, 0.78, nM) * 0.5);
 grass *= mix(1.0, 0.8 + 0.4 * nS, mix(0.4, 1.0, fMid));
 // 草丛团簇（0.3–1 m）：扭曲的胞元，明暗幅度小、随机，避免规则斑点
@@ -137,11 +139,42 @@ if (trailD < 7.5) {
   float tr = 1.0 - smoothstep(w - 0.35, w + 0.45 + 0.4 * nS, trailD);
   vec3 dirt = mix(vec3(0.20, 0.155, 0.105), vec3(0.15, 0.115, 0.08), cgVfbm2(xz * 1.3, 3));
   // 碎石点
-  dirt = mix(dirt, vec3(0.26, 0.24, 0.21), step(0.82, cgVnoise2(xz * 9.0)) * 0.6 * fNear);
+  dirt = mix(dirt, vec3(0.24, 0.22, 0.19), step(0.86, cgVnoise2(xz * 9.0)) * 0.22 * fNear);
   // 路肩：草被踩稀
   col = mix(col, mix(col, dirt, 0.45), (1.0 - smoothstep(w, w + 1.4, trailD)) * 0.6);
   col = mix(col, dirt, tr);
   rough = mix(rough, 0.95, tr);
+}
+
+// ---- 园路：石子甬路（第十七回潇湘馆"竹下石子漫成甬路"）——两边青砖牙子，中间卵石漫地，路肩草被踩稀
+if (inBox) {
+  vec4 pm = texture2D(uTerPath, muv);
+  float pd = pm.r * 6.0, phw = pm.g * 3.0;
+  if (pd < phw + 1.6) {
+    float e = pd - phw;
+    // 只铺在平缓处（曲径切口的土壁、陡坡不画路面）
+    float onP = (1.0 - smoothstep(-0.03, 0.04, e)) * smoothstep(0.78, 0.9, cgN.y);
+    // 卵石：4–7 cm 的扁卵石，灰白、青灰、黄褐相间，嵌在灰土里（反差压低，近看不成"波点"）
+    vec3 pv = cgVoronoi2(xz * 18.0 + 0.6 * vec2(cgVnoise2(xz * 4.0), cgVnoise2(xz * 4.0 + 7.0)));
+    float peb = 1.0 - smoothstep(0.18 + 0.2 * cgHash11(pv.z * 17.3), 0.55, pv.x);
+    vec3 pebC = pv.z < 0.45 ? vec3(0.25, 0.25, 0.235) : (pv.z < 0.8 ? vec3(0.19, 0.20, 0.20) : vec3(0.25, 0.21, 0.16));
+    pebC *= 0.88 + 0.24 * cgHash11(pv.z * 91.7);
+    vec3 grout = vec3(0.14, 0.13, 0.11);
+    vec3 pave = mix(grout, pebC, peb * fClose + (1.0 - fClose) * 0.4);
+    // 远处：卵石与灰缝的平均色（偏暗的灰褐，鸟瞰里不读成白线），带一点斑驳与苔痕
+    pave *= mix(1.0, 0.78, 1.0 - fNear);
+    pave *= 0.9 + 0.2 * cgVfbm2(xz * 0.6, 2);
+    pave = mix(pave, vec3(0.06, 0.08, 0.035), smoothstep(0.6, 0.85, cgVfbm2(xz * 0.8 + 2.0, 3)) * 0.35);
+    // 青砖牙子：路缘 0.12 m 一道
+    float kerb = smoothstep(-0.2, -0.14, e) * (1.0 - smoothstep(-0.02, 0.02, e));
+    pave = mix(pave, vec3(0.15, 0.16, 0.16) * (0.85 + 0.3 * cgVnoise2(xz * 4.0)), kerb);
+    // 落花：暮春桃杏花瓣零星落在路上
+    float pet = step(0.92, cgVnoise2(xz * 23.0)) * smoothstep(0.55, 0.75, cgVfbm2(xz * 0.05 + 5.0, 2)) * fClose;
+    pave = mix(pave, vec3(0.62, 0.45, 0.45), pet * 0.5);
+    col = mix(col, col * vec3(0.95, 0.92, 0.8) * 0.9, (1.0 - smoothstep(0.0, 1.2, e)) * 0.5 * (1.0 - onP));
+    col = mix(col, pave, onP);
+    rough = mix(rough, 0.85, onP);
+  }
 }
 
 // ---- 岸带：湿泥、潮湿草根、水下淤泥
@@ -340,7 +373,7 @@ g += tGrad(xz * 0.06, 3) * 0.05 * fMid * (1.0 - outside);
     float h0 = 1.0 - smoothstep(0.1, 0.75, sv.x);
     float hx = 1.0 - smoothstep(0.1, 0.75, cgVoronoi2(wp + vec2(e, 0.0)).x);
     float hz = 1.0 - smoothstep(0.1, 0.75, cgVoronoi2(wp + vec2(0.0, e)).x);
-    g += vec2(hx - h0, hz - h0) / (e / 0.3) * 0.55 * shrubFade;
+    g += vec2(hx - h0, hz - h0) / (e / 0.3) * 0.25 * shrubFade;
   }
 }
 g += tGrad(xz * 0.0025, 4) * 0.6 * mtn;
@@ -348,12 +381,13 @@ g += tGrad(xz * 0.012, 3) * 0.25 * mtn;
 tBump = vec3(-g.x, 0.0, -g.y);
 `;
 
-export function terrainMaterial(maskTex, box) {
+export function terrainMaterial(maskTex, box, pathTex = null) {
   const mat = proceduralMaterial({
     name: 'terrainGround',
     params: { color: 0xffffff, roughness: 0.92, metalness: 0 },
     uniforms: {
       uTerMask: { value: maskTex },
+      uTerPath: { value: pathTex || maskTex },
       uTerBox: { value: new THREE.Vector4(box[0], box[1], box[2], box[3]) },
     },
     head: HEAD,

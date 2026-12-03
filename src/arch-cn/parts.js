@@ -400,6 +400,14 @@ export function column(kit, x, z, y0, H, r, o = {}) {
  * part: 0 檩/大额枋, 1 垫板, 2 枋/小额枋（映射彩画带对应条段）。可传 matrix 放置。
  */
 export function paintedBeam(kit, xa, xb, y0, y1, zc, t, style = 'xuanzi', part = 2, o = {}) {
+  if (style === 'wood') {
+    // 第 1 轮 hengwu 追加：不施彩画的本色木梁枋（茅屋、农舍：painting 'wood'）
+    const wm = kit.mb('wood');
+    if (o.matrix) { wm.push(); wm.apply(o.matrix); }
+    box(wm, [xa, y0, zc - t / 2], [xb, y1, zc + t / 2], { aux: [0.1, 0.4, 0, 0], faces: o.faces });
+    if (o.matrix) wm.pop();
+    return;
+  }
   const mb = kit.mb('painted');
   const r = atlasRect('band', style, 2);
   const [a, b] = ATLAS.bandSplit;

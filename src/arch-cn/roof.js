@@ -40,14 +40,16 @@ const DISHUI = (() => {
 export function buildRoof(kit, R) {
   const det = R.detail ?? 1;
   const far = R.lod === 'far';
-  const rng = R.rng;
+  // 第 1 轮 hengwu 追加：茅草屋面（kit 釉色键含 thatch，或 R.thatch）——不出筒瓦/勾滴/椽头/吻兽/翼角构件，
+  // 檐口为草秆截面，脊为圆滚的草脊，起翘极小；其余几何（坡面、举架、卷棚、歇山）同瓦顶
+  const thatch = R.thatch ?? /thatch/.test(kit.tileKey || '');
   const type = R.type;
   const jp = !!R.juanpeng && (type === 'xieshan' || type === 'yingshan' || type === 'xuanshan');
   const k0 = R.k0 ?? 0.42, k1 = R.k1 ?? (jp ? 0.75 : 0.95), pw = R.p ?? 1.6;
   const sp = R.tileSp ?? 0.27, tr = R.tileR ?? sp * 0.3;
   const T = R.thick ?? 0.22;
   const yE = R.yEave;
-  const lift = R.lift ?? 0.5, out = R.out ?? 0.45;
+  const lift = thatch ? Math.min(R.lift ?? 0.5, 0.1) : R.lift ?? 0.5, out = thatch ? Math.min(R.out ?? 0.45, 0.08) : R.out ?? 0.45;
   const edgeW = R.edgeW ?? 0;
   const info = { yEave: yE };
 
@@ -205,7 +207,7 @@ export function buildRoof(kit, R) {
   // 三角形约降 40%，轮廓与起翘处不变
   // 第 5 轮：近景 6 → 5 段（法线平滑，4K 下看不出棱），沿坡步长 0.72 → 0.8 m；省下的三角形抵消正吻/垂兽圆边造型的增量
   const tubeSeg = det >= 0.95 ? 5 : Math.max(3, Math.round(5 * det));
-  if (!far) {
+  if (!far && !thatch) {
     for (const S of slopes) {
       const dEnd = S.dEnd();
       const lim0 = S.lim(0);
@@ -299,8 +301,9 @@ export function buildRoof(kit, R) {
 
   // ---------------------------------------------------------------- 檐口：连檐瓦口带 + 望板（檐下）+ 椽子
   const soffit = R.soffit ?? 1.6;
-  const red = kit.mb('red');
-  const painted = kit.mb('painted');
+  const red = kit.mb(thatch ? 'wood' : 'red');
+  const painted = kit.mb(thatch ? 'wood' : 'painted');
+  const lianyan = thatch ? tile : red, lyAux = thatch ? [0, 0, 0, 4] : [0.2, 0.5, 0, 0];
   const fei = atlasRect('swatch', 'feiTou'), yan = atlasRect('swatch', 'yanTou'), grn = atlasRect('swatch', 'greenW'), blu = atlasRect('swatch', 'blueW');
   for (const S of slopes) {
     const lim0 = S.lim(0);
@@ -331,10 +334,10 @@ export function buildRoof(kit, R) {
         const u0 = -lim0 + (2 * lim0 * i) / nE, u1 = -lim0 + (2 * lim0 * (i + 1)) / nE;
         const A = frame(S, u0, dE), B = frame(S, u1, dE);
         const a0 = A.p, b0 = B.p, a1 = sub(A.p, mul(A.n, T)), b1 = sub(B.p, mul(B.n, T));
-        if (dirIn > 0) red.quad(a1, b1, b0, a0, null, [0.2, 0.5, 0, 0]); else red.quad(b1, a1, a0, b0, null, [0.2, 0.5, 0, 0]);
+        if (dirIn > 0) lianyan.quad(a1, b1, b0, a0, null, lyAux); else lianyan.quad(b1, a1, a0, b0, null, lyAux);
       }
       // 椽子：飞椽（方，绿）在外，檐椽（圆→方近似，青）在内
-      if (!far && det >= 0.35) {
+      if (!far && !thatch && det >= 0.35) {
         const rsp = sp * 1.25;
         const nR = Math.floor(lim0 / rsp);
         for (let i = -nR; i <= nR; i++) {
@@ -378,7 +381,12 @@ export function buildRoof(kit, R) {
   const ridgeH = R.ridgeH ?? (far ? 0.6 : 0.8);
   const ridgeW = R.ridgeW ?? Math.max(0.28, ridgeH * 0.45);
   const ridgeEdge = edgeW ? 1 : 0;
-  const ridgeProfile = (w, h) => [[-w * 0.5, -0.15], [w * 0.5, -0.15], [w * 0.5, h * 0.55], [w * 0.42, h * 0.62], [w * 0.42, h * 0.85], [w * 0.3, h], [-w * 0.3, h], [-w * 0.42, h * 0.85], [-w * 0.42, h * 0.62], [-w * 0.5, h * 0.55]];
+  const ridgeProfile = thatch ? (w, h) => {
+    // 草脊：压在屋脊上的圆滚草束（截面半椭圆，两侧下垂贴住坡面）
+    const pts = [];
+    for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI; pts.push([Math.cos(a) * w * 0.75, -0.15 + Math.sin(a) * (h * 0.55 + 0.15)]); }
+    return pts;
+  } : (w, h) => [[-w * 0.5, -0.15], [w * 0.5, -0.15], [w * 0.5, h * 0.55], [w * 0.42, h * 0.62], [w * 0.42, h * 0.85], [w * 0.3, h], [-w * 0.3, h], [-w * 0.42, h * 0.85], [-w * 0.42, h * 0.62], [-w * 0.5, h * 0.55]];
   const ridgeAux = [0.1, 0.3, ridgeEdge, 2];
   // 正脊 + 正吻
   if (!jp && (type === 'wudian' || type === 'xieshan' || type === 'yingshan' || type === 'xuanshan')) {
@@ -386,7 +394,7 @@ export function buildRoof(kit, R) {
     const yR = info.yRidge - 0.1;
     sweep(tile, [[-xr, yR, 0], [xr, yR, 0]], ridgeProfile(ridgeW, ridgeH), { up: [0, 1, 0], caps: true, aux: ridgeAux });
     // 正吻（大吻）：鱼尾上卷，龙口吞脊
-    if (R.wen !== false) for (const s of [-1, 1]) wen(tile, s * xr, yR, 0, s, ridgeH * (far ? 1.9 : 2.5), ridgeW * 0.9, ridgeAux, far ? -1 : det >= 0.9 ? 1 : 0);
+    if (R.wen !== false && !thatch) for (const s of [-1, 1]) wen(tile, s * xr, yR, 0, s, ridgeH * (far ? 1.9 : 2.5), ridgeW * 0.9, ridgeAux, far ? -1 : det >= 0.9 ? 1 : 0);
     info.ridgeTop = yR + ridgeH;
   }
   // 垂脊（歇山上段 / 硬山悬山全长）与卷棚的罗锅脊
@@ -406,7 +414,7 @@ export function buildRoof(kit, R) {
           path.push(add(F.p, mul(F.n, 0.02)));
         }
         sweep(tile, path, ridgeProfile(smallW, smallH), { up: (i) => { const d = lerp(dStart, dStop, i / n); return frame(S, sg * (S.lim(Math.min(d, S.jp ? 2 * S.eave - d : d)) - smallW * 0.5), d).n; }, caps: true, aux: ridgeAux });
-        if (type === 'xieshan' && det > 0.3) {
+        if (type === 'xieshan' && det > 0.3 && !thatch) {
           // 垂兽
           const F = frame(S, sg * (S.lim(dStart) - smallW * 0.5), dStart + 0.25);
           beast(tile, F.p, F.td, F.n, smallH * 1.2, ridgeAux, true, false, bq);
@@ -416,7 +424,7 @@ export function buildRoof(kit, R) {
     }
   }
   // 戗脊（角脊）+ 仙人走兽
-  const nBeasts = far ? 0 : (R.beasts ?? 3);
+  const nBeasts = far || thatch ? 0 : (R.beasts ?? 3);
   for (const S of slopes) {
     if (!S.hip || S.kind === 'side') continue;
     const hipStops = [];
@@ -442,7 +450,7 @@ export function buildRoof(kit, R) {
         const FRONT = 0.64;
         const p0 = core[0], p1 = core[1];
         const ext = norm(sub(p0, p1));
-        const nose = far || det < 0.9 ? [[0.14, 0.05, 0.56]] : [[0.05, 0.012, 0.94], [0.1, 0.03, 0.8], [0.14, 0.05, 0.56]];   // 近景三步圆鼻，中远景一步
+        const nose = thatch ? [] : far || det < 0.9 ? [[0.14, 0.05, 0.56]] : [[0.05, 0.012, 0.94], [0.1, 0.03, 0.8], [0.14, 0.05, 0.56]];   // 近景三步圆鼻，中远景一步；茅草无
         for (const [e, lift] of nose) path.unshift(add(add(p0, mul(ext, e)), [0, lift, 0]));
         const nN = nose.length;
         const hh = type === 'cuanjian' ? smallH * 0.85 : smallH;
@@ -486,7 +494,7 @@ export function buildRoof(kit, R) {
           const F = frame(S, sg * S.hip(dd) - sg * 0.001, d);
           under.push(sub(F.p, mul(F.n, T + bw * 0.62 + 0.015)));
         }
-        cornerAssembly(kit, under, ext, bw, ridgeAux, far ? -1 : det >= 0.9 ? 1 : 0, !far && det > 0.3);
+        if (!thatch) cornerAssembly(kit, under, ext, bw, ridgeAux, far ? -1 : det >= 0.9 ? 1 : 0, !far && det > 0.3);
       }
     }
   }
@@ -563,7 +571,7 @@ export function buildRoof(kit, R) {
       const r = atlasRect('gable');
       const ymax = Math.max(...pts.map((p) => p[1]));
       // 山花板投影（落在歇山撒头坡上），单独的材质键 'painted:cast'（同一彩画材质；'painted' 本身不投影）
-      polygon(kit.mb('painted:cast'), pts, [sg, 0, 0], (p) => [lerp(r[0], r[2], (p[2] + zA) / (2 * zA)), lerp(r[1], r[3], clamp((p[1] - yBot) / Math.max(0.1, ymax - yBot), 0, 1))]);
+      polygon(kit.mb(thatch ? 'mud' : 'painted:cast'), pts, [sg, 0, 0], (p) => [lerp(r[0], r[2], (p[2] + zA) / (2 * zA)), lerp(r[1], r[3], clamp((p[1] - yBot) / Math.max(0.1, ymax - yBot), 0, 1))]);
       void dTop;
       // 博风板：沿山面屋檐下缘的竖板
       const bf = atlasRect('swatch', 'bofeng');

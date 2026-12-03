@@ -61,7 +61,8 @@ const cn = (az = 130, el = 44, extra = {}) => ({ sun: { azimuth: az, elevation: 
 export const LOOKS = {
   1: cn(), 2: cn(), 3: cn(), 4: cn(), 5: cn(), 6: cn(), 7: cn(), 8: cn(), 9: cn(), 10: cn(),
   // 11 全园鸟瞰：近正午高日，冠顶受光、影子短；远景西山与京城屋顶海由空气透视推远
-  11: { sun: { azimuth: 170, elevation: 55, color: SUN_WARM }, atmo: { ...AERIAL_ATMO, uHazeFar: [0.09, 15000], uHazePlain: [0.0004, 600, 900, 400], uCloudShadow: 0.4 },
+  // r1 director：机位改为南面沿中轴北望后，太阳 170° 正在相机身后（顺光、无体积），改为午后 215°（光从左后方来，约下午 1 点半）
+  11: { sun: { azimuth: 215, elevation: 52, color: SUN_WARM }, atmo: { ...AERIAL_ATMO, uHazeFar: [0.09, 15000], uHazePlain: [0.0004, 600, 900, 400], uCloudShadow: 0.4 },
     grade: { ...CN_GRADE, ...LV(12, 40, 112, 205, 236) } },
 };
 // 特殊光照方案（后续轮次）：栊翠庵红梅雪景、凹晶溪馆中秋月夜。

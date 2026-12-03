@@ -162,8 +162,10 @@ const TWIG = {
 // r6：各树种叶片尺寸缩放（见 drawTwig）
 const LEAF_K = { huai: 0.55, elm: 0.55, ginkgo: 0.55, wutong: 0.62, peach: 0.72, shrub: 0.8 };
 
-/** 带叶小枝。kind 见 TWIG；blossom 0..1 = 花量 */
+/** 带叶小枝。kind 见 TWIG；blossom 0..1 = 花量，或 { amt, style, noLeaves }（第 1 轮 flora：花木图集，见 drawBloom） */
 function drawTwig(ctx, cell, rng, kind, blossom = 0) {
+  const BL = typeof blossom === 'object' ? blossom : { amt: blossom };
+  blossom = BL.amt || 0;
   const [ox, oy] = cellXY(cell);
   // r6：叶片按 LEAF_K 缩小、叶距同比加密，小枝多分一级。原叶长约为 2 m 叶卡的 1/15（≈ 12–40 cm），
   // 比真实叶片大 3 倍，4K 近景树冠读成一笔笔放射状的大笔触；缩小后每张卡是一团细碎的叶
@@ -209,7 +211,8 @@ function drawTwig(ctx, cell, rng, kind, blossom = 0) {
       while (acc > gap) {
         acc -= gap;
         const f = 1 - acc / sl; const x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
-        if (blossom > 0 && rng.chance(blossom * 0.5)) { flowers.push({ x, y, r: 9 + rng.random() * 5 }); continue; }
+        if (blossom > 0 && rng.chance(blossom * 0.5)) { flowers.push({ x, y, r: 9 + rng.random() * 5, a }); continue; }
+        if (BL.noLeaves) continue;
         const L = (P.L[0] + rng.random() * (P.L[1] - P.L[0])) * (0.75 + 0.25 * Math.min(1, t.depth / 2));
         if (P.compound) {
           // 槐：一片羽状复叶 = 叶轴 + 7~13 枚对生小叶
@@ -254,10 +257,18 @@ function drawTwig(ctx, cell, rng, kind, blossom = 0) {
       }
     }
     const e = t.pts[t.pts.length - 1];
-    if (!P.compound && !P.spur) leaves.push({ x: e[0], y: e[1], a: t.a + (rng.random() - 0.5) * 0.3, L: P.L[1] * 0.8, W: P.L[1] * 0.8 * P.W, under: false, z: 1 });
-    if (blossom > 0) for (let k = 0; k < 2; k++) flowers.push({ x: e[0] + (rng.random() - 0.5) * 20, y: e[1] + rng.random() * 16, r: 10 + rng.random() * 5 });
+    if (!P.compound && !P.spur && !BL.noLeaves) leaves.push({ x: e[0], y: e[1], a: t.a + (rng.random() - 0.5) * 0.3, L: P.L[1] * 0.8, W: P.L[1] * 0.8 * P.W, under: false, z: 1 });
+    if (blossom > 0) for (let k = 0; k < 2; k++) flowers.push({ x: e[0] + (rng.random() - 0.5) * 20, y: e[1] + rng.random() * 16, r: 10 + rng.random() * 5, a: t.a });
   }
   leaves.sort((a, b) => a.z - b.z);
+  // 花在叶前还是叶后：带 style 的花木图集按 z 与叶片交错（一部分花藏在叶后，不是一层贴纸）
+  if (BL.style) {
+    const back = flowers.filter(() => rng.chance(0.3));
+    for (const f of back) drawBloom(ctx, f, BL.style, rng);
+    for (const l of leaves) drawLeaf(ctx, l.x, l.y, l.a, l.L, l.W, P.top, P.bot, l.under, P.shape, rng);
+    for (const f of flowers) if (!back.includes(f)) drawBloom(ctx, f, BL.style, rng);
+    return;
+  }
   for (const l of leaves) drawLeaf(ctx, l.x, l.y, l.a, l.L, l.W, P.top, P.bot, l.under, P.shape, rng);
   for (const f of flowers) drawBlossom(ctx, f.x, f.y, f.r, '#f6d6dc', '#e591a8', rng);
 }
@@ -659,8 +670,174 @@ export function willowAtlas() {
 
 /** 调试：取回图集原始画布（导出 PNG 用） */
 export function debugAtlasCanvas(which) {
-  const tex = which === 'leaf' ? leafAtlas() : which === 'willow' ? willowAtlas() : coniferAtlas();
+  const tex = which === 'bloom' ? bloomAtlas() : which === 'leaf' ? leafAtlas() : which === 'willow' ? willowAtlas() : coniferAtlas();
   const S = ATLAS_SIZE, cv = makeCanvas(S, S), ctx = cv.getContext('2d');
   const id = ctx.createImageData(S, S); id.data.set(tex.mipmaps[0].data); ctx.putImageData(id, 0, 0);
   return cv;
+}
+
+// ===================================================================== 花木图集（第 1 轮 flora）
+// 大观园的花木（ART_BIBLE 植物一节，暮春设定）：
+//   西府海棠（第十七回怡红院"一树西府海棠，其势若伞，丝垂翠缕，葩吐丹砂"）——伞房花序长梗下垂，
+//     花蕾胭脂红、开后渐粉；梨（第十七回潇湘馆"后院……又有大株梨花兼着芭蕉"）——白花成簇，紫红花药；
+//   杏（第十七回稻香村"有几百株杏花，如喷火蒸霞一般"）——暮春将谢：粉白花与新叶各半；
+//   梅（第四十九回栊翠庵"有十数株红梅如胭脂一般"）——暮春只有新叶；雪景开关下画红梅（无叶）；
+//   桂（第三十八回藕香榭"岸上的两棵桂花开的又好"）——常绿，叶革质深绿、对生；
+//   芭蕉（第十七回怡红院"一边种着数本芭蕉"）——叶片 2 m 长，平行侧脉，被风撕成条（"蕉叶裂"）。
+//
+//  BLOOM 花木图集（2048²，4×4 格）：
+//   0,1 西府海棠小枝（0 花多，1 叶多）   2,3 梨（白花簇）       4,5 杏（花将谢 + 新叶）
+//   6   梅 / 玉兰的新叶小枝               7   红梅（雪景：无叶，花贴枝）
+//   8   桂花（对生革质叶）                9   芭蕉叶片（竖放：下缘为叶基，上缘为叶尖；中脉居中；撕裂为透明）
+//   10  海棠密实面  11 梨密实面  12 杏密实面  13 新叶密实面（梅/玉兰）  14 桂花密实面  15 芭蕉密实面
+export const BLOOM = {
+  crabapple: [0, 1], pear: [2, 3], apricot: [4, 5], plum: [6], magnolia: [6], plumRed: [7], osmanthus: [8], banana: 9,
+  crabapplePatch: 10, pearPatch: 11, apricotPatch: 12, plumPatch: 13, magnoliaPatch: 13, osmanthusPatch: 14, bananaPatch: 15,
+};
+Object.assign(TWIG, {
+  crabapple: { L: [34, 48], W: 0.45, shape: 'ovate', top: ['#2a4818', '#6c963a'], bot: ['#5e7448', '#94a876'], underP: 0.2, wood: '#4a3028', gap: [10, 14], ang: [0.4, 0.9], depth: 3, pairs: false },
+  pear: { L: [38, 52], W: 0.55, shape: 'ovate', top: ['#284618', '#689438'], bot: ['#5c7248', '#92a676'], underP: 0.2, wood: '#3e3228', gap: [11, 15], ang: [0.4, 0.9], depth: 3, pairs: false },
+  apricot: { L: [34, 46], W: 0.72, shape: 'ovate', top: ['#384e1e', '#86a044'], bot: ['#647648', '#9aaa78'], underP: 0.2, wood: '#4a2e26', gap: [11, 15], ang: [0.4, 0.9], depth: 3, pairs: false },
+  plum: { L: [26, 36], W: 0.5, shape: 'ovate', top: ['#2a4818', '#6e9438'], bot: ['#5a7046', '#90a274'], underP: 0.22, wood: '#3a2a24', gap: [9, 12], ang: [0.4, 0.9], depth: 3, pairs: false },
+  plumRed: { L: [26, 36], W: 0.5, shape: 'ovate', top: ['#2a4818', '#6e9438'], bot: ['#5a7046', '#90a274'], underP: 0.2, wood: '#2e221e', gap: [8, 11], ang: [0.4, 0.9], depth: 3, pairs: false },
+  osmanthus: { L: [30, 42], W: 0.34, shape: 'ovate', top: ['#142610', '#3c5c22'], bot: ['#46563a', '#748660'], underP: 0.25, wood: '#5a5448', gap: [7, 10], ang: [0.6, 1.0], depth: 3, pairs: true },
+});
+Object.assign(LEAF_K, { crabapple: 0.6, pear: 0.6, apricot: 0.6, plum: 0.6, plumRed: 0.6, osmanthus: 0.55 });
+
+/** 花：海棠（长梗下垂的伞房花序，蕾胭脂、花粉白）、梨（白花簇、紫红花药）、杏（粉白单花、红萼）、红梅 */
+function drawBloom(ctx, f, style, rng) {
+  const petals = (x, y, r, c0, c1, ctr, stamen, n = 5) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rng.random() * 6.28);
+    for (let k = 0; k < n; k++) {
+      ctx.rotate(Math.PI * 2 / n);
+      if (style === 'apricot' && rng.chance(0.12)) continue; // 将谢：偶有落瓣
+      ctx.fillStyle = mixHex(c0, c1, rng.random() * 0.8, (rng.random() - 0.5) * 0.08);
+      ctx.beginPath(); ctx.ellipse(0, -r * 0.55, r * 0.45, r * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = ctr; ctx.beginPath(); ctx.arc(0, 0, r * 0.2, 0, Math.PI * 2); ctx.fill();
+    if (stamen) {
+      ctx.fillStyle = stamen;
+      for (let k = 0; k < 9; k++) { const a = rng.random() * 6.28, d = r * (0.2 + rng.random() * 0.18); ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d, Math.max(1, r * 0.07), 0, 6.28); ctx.fill(); }
+    }
+    ctx.restore();
+  };
+  const r = f.r * (style === 'plumRed' ? 1 : 0.68);
+  if (style === 'crabapple') {
+    const n = 2 + rng.int(0, 3);
+    for (let k = 0; k < n; k++) {
+      // 长梗：自着生点向外下垂（"丝垂翠缕"）
+      const a = Math.PI + (rng.random() - 0.5) * 2.2, L = r * (1.6 + rng.random() * 1.4);
+      const ex = f.x + Math.sin(a) * L, ey = f.y - Math.cos(a) * L;
+      ctx.strokeStyle = '#7a3a30'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.quadraticCurveTo(f.x + Math.sin(a) * L * 0.6, f.y - L * 0.1, ex, ey); ctx.stroke();
+      if (rng.chance(0.4)) {
+        ctx.fillStyle = mixHex('#a01c38', '#d04a68', rng.random());
+        ctx.beginPath(); ctx.ellipse(ex, ey, r * 0.32, r * 0.42, a, 0, Math.PI * 2); ctx.fill();
+      } else petals(ex, ey, r * 0.85, '#fbe6ea', '#e68aa4', '#d0a040', null);
+    }
+  } else if (style === 'pear') {
+    const n = 3 + rng.int(0, 3);
+    for (let k = 0; k < n; k++) {
+      const a = (f.a || 0) + (rng.random() - 0.5) * 2.6, L = r * (0.8 + rng.random() * 0.9);
+      const ex = f.x + Math.sin(a) * L, ey = f.y - Math.cos(a) * L;
+      ctx.strokeStyle = '#5a6a38'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(f.x, f.y); ctx.lineTo(ex, ey); ctx.stroke();
+      petals(ex, ey, r * 0.95, '#fdfdf6', '#e6ead8', '#b8b060', '#6a2438');
+    }
+  } else if (style === 'apricot') {
+    const n = 1 + (rng.chance(0.4) ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const x = f.x + (rng.random() - 0.5) * r, y = f.y + (rng.random() - 0.5) * r;
+      ctx.fillStyle = '#8a2a28'; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 6.28); ctx.fill(); // 红萼
+      petals(x, y, r * 1.05, '#fce6e6', '#eaa2b0', '#d8b050', '#b06a40');  // 粉白到粉红（"如喷火蒸霞"）
+    }
+  } else if (style === 'plumRed') {
+    const n = 1 + (rng.chance(0.5) ? 1 : 0);
+    for (let k = 0; k < n; k++) petals(f.x + (rng.random() - 0.5) * r * 0.8, f.y + (rng.random() - 0.5) * r * 0.8, r * 0.85, '#b4142e', '#e04860', '#e0c050', '#f0d870');
+  }
+}
+
+/** 芭蕉叶片：中脉居中、平行侧脉几乎横向（图上纵向被压缩约 3.3 倍），叶缘沿侧脉撕裂成条 */
+function drawBananaBlade(ctx, cell, rng) {
+  const [ox, oy] = cellXY(cell);
+  const cx = ox + CELL / 2, top = oy + 4, bot = oy + CELL - 2, Lp = bot - top;
+  const half = CELL * 0.47;
+  const wOf = (t) => half * Math.min(1, Math.pow(Math.sin(Math.PI * 0.5 * Math.min(1, t / 0.12)), 0.5)) * Math.pow(Math.max(0, Math.cos(Math.PI * 0.5 * Math.max(0, (t - 0.8) / 0.2))), 0.6);
+  ctx.save();
+  // 叶形（t：0 叶基 → 1 叶尖）
+  ctx.beginPath();
+  for (let i = 0; i <= 64; i++) { const t = i / 64; ctx.lineTo(cx - wOf(t) - 1, bot - t * Lp); }
+  for (let i = 64; i >= 0; i--) { const t = i / 64; ctx.lineTo(cx + wOf(t) + 1, bot - t * Lp); }
+  ctx.closePath();
+  const g = ctx.createLinearGradient(ox, 0, ox + CELL, 0);
+  g.addColorStop(0, '#3e6a1e'); g.addColorStop(0.3, '#5e8a2c'); g.addColorStop(0.47, '#7aa43c'); g.addColorStop(0.5, '#a8b868');
+  g.addColorStop(0.53, '#78a23a'); g.addColorStop(0.7, '#5a862a'); g.addColorStop(1, '#3a641c');
+  ctx.fillStyle = g; ctx.fill();
+  ctx.clip();
+  // 平行侧脉（亮暗交替的细条纹）
+  for (let y = bot; y > top; y -= 2 + rng.random() * 2) {
+    ctx.strokeStyle = rng.chance(0.5) ? 'rgba(20,40,8,0.22)' : 'rgba(200,220,140,0.16)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(ox, y - 34); ctx.moveTo(cx, y); ctx.lineTo(ox + CELL, y - 34); ctx.stroke();
+  }
+  // 大块浓淡（叶面起伏、日晒）
+  for (let k = 0; k < 40; k++) {
+    const x = ox + rng.random() * CELL, y = top + rng.random() * Lp;
+    ctx.fillStyle = rng.chance(0.5) ? 'rgba(10,30,0,0.07)' : 'rgba(220,240,160,0.06)';
+    ctx.beginPath(); ctx.ellipse(x, y, 20 + rng.random() * 60, 6 + rng.random() * 20, 0, 0, 6.28); ctx.fill();
+  }
+  // 叶缘枯边（一部分叶）
+  ctx.strokeStyle = 'rgba(120,96,40,0.55)'; ctx.lineWidth = 5;
+  ctx.beginPath();
+  for (let i = 0; i <= 64; i++) { const t = i / 64; ctx.lineTo(cx - wOf(t), bot - t * Lp); }
+  ctx.stroke();
+  // 中脉
+  ctx.fillStyle = '#b8c27a'; ctx.fillRect(cx - 5, top, 10, Lp);
+  ctx.fillStyle = 'rgba(60,70,20,0.35)'; ctx.fillRect(cx + 3, top, 2, Lp);
+  // 撕裂：沿侧脉方向，自叶缘向中脉，透明
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.strokeStyle = 'rgba(0,0,0,1)';
+  for (const sd of [-1, 1]) {
+    const n = 9 + rng.int(0, 6);
+    for (let k = 0; k < n; k++) {
+      const t = 0.15 + rng.random() * 0.8, y = bot - t * Lp, w = wOf(t);
+      const d = w * (0.35 + rng.random() * 0.6);
+      ctx.lineWidth = 1.5 + rng.random() * 2.5;
+      ctx.beginPath(); ctx.moveTo(cx + sd * (w + 4), y - 34 * (w + 4) / (CELL / 2)); ctx.lineTo(cx + sd * (w - d), y - 34 * (w - d) / (CELL / 2)); ctx.stroke();
+    }
+  }
+  ctx.restore();
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+let _bloom = null;
+/** 花木图集（第 1 轮 flora）：海棠、梨、杏、梅、玉兰、桂花、芭蕉 */
+export function bloomAtlas() {
+  if (_bloom) return _bloom;
+  const t0 = performance.now();
+  const cv = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
+  const ctx = cv.getContext('2d');
+  const rng = new RNG('hlm-bloom-atlas-v1');
+  drawTwig(ctx, 0, rng, 'crabapple', { amt: 0.34, style: 'crabapple' });
+  drawTwig(ctx, 1, rng, 'crabapple', { amt: 0.14, style: 'crabapple' });
+  drawTwig(ctx, 2, rng, 'pear', { amt: 0.36, style: 'pear' });
+  drawTwig(ctx, 3, rng, 'pear', { amt: 0.16, style: 'pear' });
+  drawTwig(ctx, 4, rng, 'apricot', { amt: 0.3, style: 'apricot' });
+  drawTwig(ctx, 5, rng, 'apricot', { amt: 0.07, style: 'apricot' });
+  drawTwig(ctx, 6, rng, 'plum', 0);
+  drawTwig(ctx, 7, rng, 'plumRed', { amt: 0.9, style: 'plumRed', noLeaves: true });
+  drawTwig(ctx, 8, rng, 'osmanthus', 0);
+  drawBananaBlade(ctx, 9, rng);
+  const src = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
+  src.getContext('2d').drawImage(cv, 0, 0);
+  stampPatch(ctx, src, BLOOM.crabapplePatch, [0, 1, 1], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.pearPatch, [2, 3, 3], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.apricotPatch, [4, 5, 5], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.plumPatch, [6], rng, { bg: '#16220e', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.osmanthusPatch, [8], rng, { bg: '#0c160a', count: 90, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.bananaPatch, [9], rng, { bg: '#2a4814', count: 40, scale: 0.8, rot: 3.0 });
+  _bloom = buildTexture(cv, 0.5, [10, 11, 12, 13, 14, 15]);
+  _bloom.name = 'bloomAtlas';
+  console.log(`[vegetation] bloom atlas ${Math.round(performance.now() - t0)} ms`);
+  return _bloom;
 }

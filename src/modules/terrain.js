@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { planChunks, neighborFactors } from '../terrain/lod.js';
 import { buildChunk } from '../terrain/chunks.js';
-import { buildShores, buildTrails, buildMaskData } from '../terrain/masks.js';
+import { buildShores, buildTrails, buildMaskData, buildPaths, buildPathMask } from '../terrain/masks.js';
 import { terrainMaterial, maskTexture } from '../terrain/material.js';
 import { loadFarGrid } from '../terrain/farfield.js';
 import { buildLandmarks } from '../terrain/landmarks.js';
@@ -74,7 +74,10 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
   const tc = performance.now();
   const masks = buildMaskData(hi ? 2048 : 1536);
   const tex = maskTexture(masks);
-  const mat = terrainMaterial(tex, masks.box);
+  // 园路（石子甬路）：寻路 + 掩膜（R = 到中心线距离，G = 半宽）
+  const paths = buildPaths();
+  const pathTex = maskTexture(buildPathMask(paths, hi ? 2048 : 1536));
+  const mat = terrainMaterial(tex, masks.box, pathTex);
   const tm = performance.now();
 
   const root = new THREE.Group();
@@ -102,6 +105,7 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
   const { shores, revetments } = buildShores();
   const trails = buildTrails();
   for (const t of trails) engine.footprints.addPath(t, 1.3, 'trail');
+  for (const p of paths) engine.footprints.addPath(p.pts, p.width / 2 + 0.3, 'trail');
   const ts = performance.now();
 
   // 园外：京城府邸与民居的灰瓦屋顶海
@@ -119,6 +123,9 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
     revetments,
     /** 湖滨土路中心线：[[x,z]…][]，路宽约 2.2 m（已登记 footprints 'trail'） */
     trails,
+    /** 园路（石子甬路）：[{ pts:[[x,z]…], width, kind:'pebble', name? }]（已登记 footprints 'trail'）。
+     *  端点在各景区正门外 5 m（台地边外）与桥头（沁芳亭桥、蜂腰桥 ±14 m，蘅芜苑板桥）；景区铺地从台地边接到这里即可。 */
+    paths,
     /** 平整台地（建筑基地）：heightfield.PADS */
     pads: HF.PADS,
     /** 土山：layout.HILLS 的顶点位置 */
@@ -131,7 +138,7 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
   const ms = Math.round(performance.now() - t0);
   console.log(`[terrain] ${leaves.length} chunks → ${root.children.length} meshes, ${(tris / 1e6).toFixed(2)} M tris; ` +
     `far ${Math.round(tf - t0)} ms, sdf ${Math.round(tg - tf)} ms, plan ${Math.round(tp - tg)} ms, mesh ${Math.round(tc - tp)} ms, mask ${Math.round(tm - tc)} ms, ` +
-    `shores ${shores.length}/${revetments.length} revet, trails ${trails.length} (${Math.round(performance.now() - ts + ts - tm)} ms); landmarks ${lm.tris} tris; total ${ms} ms`);
+    `shores ${shores.length}/${revetments.length} revet, trails ${trails.length}, paths ${paths.length} (${Math.round(performance.now() - ts + ts - tm)} ms); landmarks ${lm.tris} tris; total ${ms} ms`);
   return root;
 }
 

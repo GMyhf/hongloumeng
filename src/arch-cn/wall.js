@@ -11,6 +11,8 @@ const STYLE = {
   grey: { body: 'brick', base: 'brick', cap: 'tile:grey:grey', h: 3.0, t: 0.55 },
   white: { body: 'whitewall', base: 'brick', cap: 'tile:grey:grey', h: 3.0, t: 0.45 },
   tiger: { body: 'tiger', base: 'tiger', cap: 'tile:grey:grey', h: 2.6, t: 0.6 },
+  // 第 1 轮 hengwu 追加：黄泥墙（稻香村"黄泥筑就矮墙，墙头皆用稻茎掩护"）——夯土墙身、墙头盖稻草（不出瓦帽）
+  mud: { body: 'mud', base: 'mud', cap: 'thatch', h: 1.8, t: 0.6 },
 };
 
 /**
@@ -98,6 +100,12 @@ export function buildWall(points, o = {}) {
       }
       for (const [x0, x1] of xsplit) if (x1 - x0 > 0.05) box(base, [x0 - 0.02, 0, -t / 2 - 0.025], [x1 + 0.02, baseH, t / 2 + 0.025], { aux: [0, 0.3, 0, 0], faces: { bottom: false } });
     }
+    if (o.style === 'mud') {
+      // 第 1 轮 hengwu 追加：墙头稻茎掩护——圆拱的稻草盖顶，两侧垂下参差的草梢
+      strawCoping(sub, -e0 - (first ? 0.12 : 0), L + e1 + (last ? 0.12 : 0), H, t, det, asRng(`${o.rng ?? o.seed ?? 'mud'}:${i}`, 'mudwall'));
+      kit.absorb(sub, M);
+      continue;
+    }
     // 墙帽：两坡瓦顶（板瓦底面 + 少量筒瓦垄）+ 脊
     const cap = sub.mb(capKey);
     const ov = 0.18, ch = Math.max(0.28, t * 0.45);
@@ -150,6 +158,40 @@ export function buildWall(points, o = {}) {
   g.userData.kind = 'wall';
   void clamp;
   return g;
+}
+
+/**
+ * 第 1 轮 hengwu 追加：泥墙墙头的稻草盖顶（局部：墙沿 x，x0..x1，墙顶 y = H，厚 t）。
+ * 一条圆拱草束（截面随长度起伏）+ 两侧垂下的草梢（下缘参差的草帘），材质键 'thatch'。
+ */
+function strawCoping(kit, x0, x1, H, t, det, rng) {
+  const mb = kit.mb('thatch');
+  const L = x1 - x0;
+  const n = Math.max(2, Math.ceil(L / (det > 0.5 ? 0.6 : 1.5)));
+  const path = [], sc = [];
+  for (let k = 0; k <= n; k++) { path.push([x0 + (k / n) * L, H - 0.06, 0]); sc.push(0.9 + 0.2 * rng.random()); }
+  const hw = t / 2 + 0.16, hh = 0.32;
+  const prof = [];
+  for (let k = 0; k <= 12; k++) { const a = (k / 12) * PI; prof.push([Math.cos(a) * hw, Math.sin(a) * hh * (0.75 + 0.25 * Math.sin(a))]); }
+  prof.push([-hw * 0.8, -0.1], [hw * 0.8, -0.1]);
+  sweep(mb, path, prof, { up: [0, 1, 0], caps: true, aux: [0.05, 0, 0, 2], scale: (i) => sc[i] });
+  // 草梢：两侧各一条下垂草帘
+  const step = det > 0.5 ? 0.12 : 0.3;
+  const m = Math.max(2, Math.ceil(L / step));
+  for (const s of [-1, 1]) {
+    const z = s * (hw * 0.96);
+    const base = mb.count;
+    for (let k = 0; k <= m; k++) {
+      const x = x0 + (k / m) * L;
+      const drop = 0.18 + 0.2 * rng.random() + 0.08 * Math.sin(x * 1.7);
+      mb.v(x, H + 0.02, z, 0, 0.3, s, 0, 0, [0.1, 0, 0, 2]);
+      mb.v(x, H - drop, z + s * 0.05, 0, 0.3, s, 0, drop, [0.2, 0, 0, 2]);
+    }
+    for (let k = 0; k < m; k++) {
+      const a = base + k * 2;
+      if (s > 0) mb.q(a, a + 1, a + 3, a + 2); else mb.q(a, a + 2, a + 3, a + 1);
+    }
+  }
 }
 
 // ==================================================================================== 园墙（第 4 轮）

@@ -55,6 +55,9 @@ export function buildHall(o = {}) {
   const lod = o.lod || 'near';
   const kit = o.kit || new Kit(o.name || 'hall', { tileKey: tileKeyOf(o.tiles) });
   if (o.kit) kit.tileKey = tileKeyOf(o.tiles);
+  // 第 1 轮 hengwu 追加：o.wallMat 指定实墙开间（doors 'wall'）与槛墙的材质键（'brick' 水磨砖 | 'mud' 土壁 | 'whitewall' …）；
+  // 不给时保持原样（下碱青砖 + 红灰抹面）；茅草屋面默认 'mud'
+  kit.wallMat = o.wallMat ?? (/thatch/.test(kit.tileKey || '') ? 'mud' : undefined);
   const roof = parseRoof(o.roof);
   // ---------------- 开间
   let half = Array.isArray(o.bays) ? o.bays.slice() : null;
@@ -71,7 +74,8 @@ export function buildHall(o = {}) {
   const H = (o.columnHeight ?? clamp(b0 * 0.8, 2.6, 7)) * (1 + (rng.random() - 0.5) * 0.03);
   const r = o.columnRadius ?? clamp(H / 22, 0.11, 0.36);
   const dg = o.dougong || 'none';
-  const paint = o.painting || (dg === 'none' ? 'suzhi' : dg === 'sandou' ? 'xuanzi' : 'hexi');
+  // 第 1 轮 hengwu 追加：painting 'wood' = 本色木梁枋、不出雀替（茅屋默认）
+  const paint = o.painting || (/thatch/.test(kit.tileKey || '') ? 'wood' : dg === 'none' ? 'suzhi' : dg === 'sandou' ? 'xuanzi' : 'hexi');
   const colColor = o.columnColor || 'red';
   // 台基
   const pf = { height: 0.6, material: 'bluestone', balustrade: false, steps: 'front', ...(o.platform || {}) };
@@ -320,7 +324,7 @@ export function buildFrame(kit, f) {
       beamStack = bh1 * 1.6;
     }
     // 雀替（柱头两侧）
-    if (det > 0.3 && f.queti !== false && qOk) {
+    if (det > 0.3 && f.queti !== false && qOk && paint !== 'wood') {
       const len = Math.min((B - A) * 0.22, 1.4), hq = Math.min(bh1 * 1.1, 0.7);
       const yq = yC - beamStack;
       const mb = kit.mb('painted');
@@ -407,10 +411,12 @@ export function buildRoofFor(kit, a) {
   const ovh = (o.overhang ?? 0.28 * H) * (big ? 1.1 : 1);
   let hx = W / 2 + frame.proj + ovh, hz = D / 2 + frame.proj + ovh;
   const jp = roof.juanpeng;
-  const k0 = o.k0 ?? (jp ? 0.4 : 0.42);
-  const k1 = (o.k1 ?? (jp ? 0.78 : roof.type === 'wudian' ? 1.05 : 0.98)) * (1 + (rng.random() - 0.5) * 0.06);
+  const thatchR = /thatch/.test(kit.tileKey || '');   // 第 1 轮 hengwu 追加：茅草屋面坡度较直（举架曲线平缓）
+  const k0 = o.k0 ?? (thatchR ? 0.58 : jp ? 0.4 : 0.42);
+  const k1 = (o.k1 ?? (thatchR ? 0.82 : jp ? 0.78 : roof.type === 'wudian' ? 1.05 : 0.98)) * (1 + (rng.random() - 0.5) * 0.06);
   const p = 1.6;
-  const T = big ? 0.2 : 0.15;
+  const thatch = /thatch/.test(kit.tileKey || '');   // 第 1 轮 hengwu 追加：茅草屋面更厚
+  const T = thatch ? 0.34 : big ? 0.2 : 0.15;
   const b = jp ? Math.min(0.6, hz * 0.12) : 0;
   if (roof.type === 'yingshan') hx = W / 2 + 0.5;
   if (roof.type === 'xuanshan') hx = W / 2 + 0.75;
@@ -453,17 +459,19 @@ export function fillBay(kit, f) {
   if (f.side) { a = facing > 0 ? -xb : xa; b = facing > 0 ? -xa : xb; }
   else if (facing < 0) { a = -xb; b = -xa; }
   const W = b - a;
-  const red = kit.mb('red');
+  const red = kit.mb(kit.wallMat === 'mud' ? 'wood' : 'red');   // 第 1 轮 hengwu 追加：土壁茅屋的门窗框为本色木
   const ins = r * 0.9;
   if (kind === 'wall') {
-    // 墙：下碱青砖 + 上身红灰抹面
-    const brick = kit.mb('brick'), wall = kit.mb('redwall');
+    // 墙：下碱青砖 + 上身红灰抹面（第 1 轮 hengwu 追加：茅草屋面的屋子用黄泥土壁）
+    const wm = kit.wallMat;
+    const brick = kit.mb(wm === 'mud' ? 'mud' : 'brick'), wall = kit.mb(wm || 'redwall');
     const t = Math.max(0.36, r * 2.6);
-    brick.push(); brick.apply(m); wall.push(); wall.apply(m);
+    const same = brick === wall;   // wallMat 'brick' / 'mud' 时下碱与墙身是同一个 builder，变换只能压一次
+    brick.push(); brick.apply(m); if (!same) { wall.push(); wall.apply(m); }
     const yb = y0 + Math.min(1.0, (y1 - y0) * 0.3);
     box(brick, [a + ins * 0.2, y0, -t / 2], [b - ins * 0.2, yb, t / 2], { aux: [0, 0.3, y0, 0], faces: { bottom: false } });
     box(wall, [a + ins * 0.4, yb, -t / 2 + 0.03], [b - ins * 0.4, y1, t / 2 - 0.03], { aux: [0, 0.1, y0, 0], faces: { bottom: false } });
-    brick.pop(); wall.pop();
+    brick.pop(); if (!same) wall.pop();
     return;
   }
   const mbP = kit.mb('painted');
@@ -495,7 +503,7 @@ export function fillBay(kit, f) {
   if (kind === 'windows') {
     // 槛墙（青砖）+ 榻板
     const hw = Math.min(1.0, ih * 0.3);
-    const brick = kit.mb('brick');
+    const brick = kit.mb(kit.wallMat === 'mud' ? 'mud' : 'brick');
     brick.push(); brick.apply(m);
     box(brick, [ia, y0, -0.22], [ib, y0 + hw, 0.22], { aux: [0, 0.3, y0, 0], faces: { bottom: false } });
     brick.pop();
@@ -574,7 +582,8 @@ function gableWalls(kit, a) {
   const x = W / 2 + t / 2 - 0.1;
   const S = roofInfo.slopes.find((s) => s.kind === 'main');
   const yU = (z) => (S.jp ? roofInfo.height(S, S.eave - z) : roofInfo.height(S, S.eave - Math.abs(z))) - 0.25;
-  const brick = kit.mb('brick');
+  const gKey = kit.wallMat === 'mud' ? 'mud' : 'brick';   // 第 1 轮 hengwu 追加：茅屋山墙为土壁
+  const brick = kit.mb(gKey);
   const zE = D / 2 + 0.15;
   for (const sx of [-1, 1]) {
     const pts = [];
@@ -593,7 +602,7 @@ function gableWalls(kit, a) {
       const z = zs * zE;
       const yt = top ? top(z) : yP + H;
       const x0 = sx * (x - t / 2), x1 = sx * (x + t / 2);
-      kit.mb('brick').quad(zs * sx > 0 ? [x0, 0, z] : [x1, 0, z], zs * sx > 0 ? [x1, 0, z] : [x0, 0, z], zs * sx > 0 ? [x1, yt, z] : [x0, yt, z], zs * sx > 0 ? [x0, yt, z] : [x1, yt, z], null, [0, 0.4, 0, 0]);
+      kit.mb(gKey).quad(zs * sx > 0 ? [x0, 0, z] : [x1, 0, z], zs * sx > 0 ? [x1, 0, z] : [x0, 0, z], zs * sx > 0 ? [x1, yt, z] : [x0, yt, z], zs * sx > 0 ? [x0, yt, z] : [x1, yt, z], null, [0, 0.4, 0, 0]);
       // 墀头（前檐：砖叠涩挑出）
       if (type === 'yingshan') {
         for (let k = 0; k < 4; k++) box(brick, [Math.min(x0, x1) - 0.02, yt - 0.9 + k * 0.16, z - zs * 0.02], [Math.max(x0, x1) + 0.02, yt - 0.9 + (k + 1) * 0.16, z + zs * (0.06 + k * 0.06)], { aux: [0.1, 0.6, 0, 0] });

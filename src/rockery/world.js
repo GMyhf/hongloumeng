@@ -158,7 +158,7 @@ const CORE_PADS = new Set(['省亲别墅', '正门']);
 /** 'ashlar' 条石规整驳岸：省亲别墅前、沁芳亭桥两岸；'rubble' 虎皮石墙：其余院落台地临水；'natural' 自然叠石 */
 function revetStyle(x, z) {
   const qp = L.SITES.qinfangting.center;
-  if (Math.hypot(x - qp[0], z - qp[1]) < 22) return 'ashlar';         // 沁芳亭桥两岸
+  if (Math.hypot(x - qp[0], z - qp[1]) < 14) return 'ashlar';         // 沁芳亭桥两岸（桥头一带）
   let best = 1e9, name = null;
   for (const p of HF.PADS || []) {
     const b = p.bb;
@@ -167,7 +167,9 @@ function revetStyle(x, z) {
     if (d < best) { best = d; name = p.name; }
   }
   if (best < 10 && CORE_PADS.has(name)) return 'ashlar';
-  if (best < 14 && (Math.floor(x / 23) + Math.floor(z / 27)) % 3 !== 0) return 'rubble';
+  // 第 1 轮（terrain-water）：近建筑处一律条石驳岸（ART_BIBLE"驳岸近建筑处条石"），稍远处偶有虎皮石墙
+  if (best < 12) return 'ashlar';
+  if (best < 16 && (Math.floor(x / 23) + Math.floor(z / 27)) % 3 === 0) return 'rubble';
   return 'natural';
 }
 
@@ -203,12 +205,12 @@ export function buildWorldRockery(engine, batch) {
     info.slots++;
   });
 
-  // ---------------- 2. 峰石林：翠嶂（第十七回"白石崚嶒，或如鬼怪，或如猛兽，纵横拱立"）
-  // c 中心、n 峰数、h 高度范围、spread 半宽；clear：峰前空地登记 'rockery'，植被让开
+  // ---------------- 2. 峰石林：翠嶂两翼（翠嶂本体是 rockery/cuizhang.js 的整座 SDF 叠石山）
+  // 第十七回"白石崚嶒，或如鬼怪，或如猛兽，纵横拱立"。c 中心、n 峰数、h 高度范围、spread 半宽；clear：峰前空地登记 'rockery'
+  const CZC = L.SITES.cuizhang.center;
   const PEAK_SITES = [
-    { c: [0, 146], n: 7, h: [2.6, 5.5], spread: [15, 4], clear: [0, 160, 18, 5] },
-    { c: [-40, 150], n: 3, h: [2.0, 3.6], spread: [8, 4] },
-    { c: [44, 148], n: 3, h: [2.0, 3.8], spread: [8, 4] },
+    { c: [CZC[0] - 31, CZC[1] + 2], n: 3, h: [2.4, 4.2], spread: [6, 3], ring: false },
+    { c: [CZC[0] + 31, CZC[1] + 1], n: 3, h: [2.4, 4.4], spread: [6, 3], ring: false },
   ];
   PEAK_SITES.forEach((site, si) => {
     const rng = engine.rng('rockery-peaks-' + si);
@@ -241,7 +243,8 @@ export function buildWorldRockery(engine, batch) {
   } else {
     shoreLines = traceShores().map((pts) => ({ pts, rev: null }));
   }
-  const skipShore = (x, z) => occupied(engine, x, z, 0.8);
+  // 细渠（潇湘馆引泉，名义水深 0.3 m）不摆驳岸石与点石：石块会把一两米宽的渠塞满
+  const skipShore = (x, z) => occupied(engine, x, z, 0.8) || (HF.nominalDepth && HF.nominalDepth(x, z) < 0.34);
   let ci = 0;
   for (const sl of shoreLines) {
     const rng = engine.rng('rockery-shore-' + ci++);
@@ -292,6 +295,38 @@ export function buildWorldRockery(engine, batch) {
     flush();
   }
 
+  // ---------------- 3b. 石矶：溪中横卧的一道石（第十七回"一带清流……曲折泻于石隙之下"）
+  (HF.RIFFLES || []).forEach((R, ri) => {
+    const rng = engine.rng('rockery-riffle-' + ri);
+    const nx = -R.tz, nz = R.tx;   // 横向
+    const half = R.width / 2 + 0.6;
+    const placed = [];
+    for (const row of [0, 1]) {
+      let c = -half + rng.range(0, 0.4);
+      while (c < half) {
+        const big = row === 0;
+        const sz = big ? rng.range(0.7, 1.35) : rng.range(0.45, 0.85);
+        const a = (row === 0 ? 0 : rng.range(0.9, 1.8)) + rng.range(-0.25, 0.25);
+        const x = R.x + nx * c + R.tx * a, z = R.z + nz * c + R.tz * a;
+        if (!occupied(engine, x, z, 0.6)) {
+          const set = rng.chance(0.6) ? 'taihuLump' : 'qing';
+          const v = rng.int(0, 99);
+          const b = batch.box(set, v);
+          const k = sz / Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
+          const g = heightAt(x, z);
+          // 石顶露出水面 0.1–0.45 m（石隙之间留出过水的缺口）
+          const top = (big ? rng.range(0.3, 0.62) : rng.range(0.12, 0.35));
+          const hk = Math.max(k * 0.7, (top - g + 0.1) / Math.max(0.2, b.max.y));
+          batch.add(set, v, [x, g - 0.12, z], rng.range(0, Math.PI * 2), [k, Math.min(hk, k * 1.6), k], [rng.range(-0.1, 0.1), rng.range(-0.1, 0.1)]);
+          placed.push({ x, z, r: sz * 0.5 });
+        }
+        c += sz * rng.range(0.85, 1.25) + (rng.chance(0.3) ? rng.range(0.25, 0.55) : 0);   // 石隙
+      }
+    }
+    reg(placed, 'rock');
+    info.riffles = (info.riffles || 0) + placed.length;
+  });
+
   // ---------------- 4a. 叠山陡坎（terrain r2 在土山上切出的直立坎面）：沿坎脚线垒 3–4 层黄石，成真正的叠石峭壁
   const scarps = (T && T.scarps) || (typeof HF.scarpLines === 'function' ? HF.scarpLines() : []);
   scarps.forEach((sc, si) => {
@@ -304,6 +339,8 @@ export function buildWorldRockery(engine, batch) {
     // 坎脚高：取坎前 3 m 处的实际地面（坎前平台；坎面法线全段一致，坎后的点也落回坎前）
     const fx = mid.nx * 3.0, fz = mid.nz * 3.0;
     const tiers = Math.max(3, Math.min(6, Math.ceil(sc.H / 1.15) + 1));
+    // 第 1 轮（terrain-water）：坎面石壁改由 rockery/cuizhang.js 的 SDF 叠石山生成（rangeSpecs），这里只补坎脚落石
+    if (!engine.params?.get?.('scarpBand')) { info.bands++; fpr.addPath(line.map((p) => [p.x, p.z]), 2.2, 'rockface'); for (let k = 0; k < 4; k++) { const p = line[rng.int(2, line.length - 3)]; reg(shoreCluster(batch, rng, p.x + p.nx * rng.range(2.5, 5), p.z + p.nz * rng.range(2.5, 5), { ground, toWater: () => [p.nx, p.nz], lod: () => lodB, kind: 'mix', scale: rng.range(0.7, 1.1) })); } return; }
     // r3：坎面/山面黄石登记为 'rockface'（植被只让开树干，油松可以长在石壁上方，ref3 的松石相映）
     reg(yellowBand(batch, rng, line, {
       // r6：扁宽的横纹块石（wide），读成成层的山石而不是一摞等大的方块
@@ -327,6 +364,7 @@ export function buildWorldRockery(engine, batch) {
   L.HILLS.forEach((h, hi) => {
     const [cx, cz, r, hh, st = 1] = h;
     if (hh < 6 || r < 14) return; // 小土阜不做石面
+    if (Math.hypot(cx - CZC[0], cz - CZC[1]) < 12) return; // 翠嶂山芯：整座叠石山另做（cuizhang.js）
     const rng = engine.rng('rockery-hill-' + hi);
     // 朝向：优先朝向看得见它的近镜头，否则朝向最近的水面
     let th0 = null, bestD = 900;

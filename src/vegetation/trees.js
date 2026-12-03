@@ -1,6 +1,7 @@
 // 通用分枝树生成器。改写自 athenaion src/vegetation/trees.js（MIT，见 NOTICE）。
 // 树种：国槐 huai（团状）、榆 elm、银杏 ginkgo（卵圆、枝条斜上）、梧桐 wutong（青干、圆冠）、
 //       桃杏 peach（矮、开展、少量花）、白皮松 baipi（多干丛生、卵圆冠）、灌木 shrub、灌丛 thicket。
+//       第 1 轮 flora 新增：西府海棠 crabapple、梨 pear、杏 apricot、梅 plum、桂花 osmanthus、玉兰 magnolia（花木图集 bloomAtlas）。
 // 同一套递归骨架生成多级 LOD：
 //   LOD0 近景：每根枝条都是管（树皮材质）+ 每个叶簇周围若干 alpha 叶片卡（+ 暗色内部叶团）
 //   LOD1 中景：主干 + 主枝，叶冠为 20~40 个凹凸叶团 + 少量大叶片卡
@@ -8,7 +9,7 @@
 //
 //   buildTree(species, seed) → { H, R, lods: [{bark, blob, card}, ...] }
 import { GeoBuilder, v3, perp, rotAxis, clamp, lerp, smoothstep, cellRect, addBlob, addCard, addTube } from './util.js';
-import { LEAF, CON, GRID } from './atlas.js';
+import { LEAF, CON, GRID, BLOOM } from './atlas.js';
 import { Simplex } from '../core/noise.js';
 import { RNG, hashString } from '../core/rng.js';
 
@@ -62,11 +63,56 @@ const SPEC = {
     tropism: 0.3, wander: 0.4, crownW: [1.4, 3.0], crownH: [1.0, 2.0],
     clusterR: [0.3, 0.5], cards: 3, leafCells: LEAF.shrub, patch: LEAF.shrubPatch, inner: 0.9, flat: 0.8, lobes: 0.22,
   },
+  // ---- 第 1 轮 flora：大观园花木（叶卡与密实面在 bloomAtlas，见 atlas.js 的 BLOOM）
+  // 西府海棠：主枝斜上直立、冠顶平展如伞（第十七回"其势若伞，丝垂翠缕"），树高 4–6 m
+  crabapple: {
+    trunkH: [1.1, 1.7], trunkR: [0.12, 0.18], stems: [1, 2], gnarl: 0.3, twist: 0.2,
+    limbs: [4, 6], limbAng: [0.28, 0.55], limbLen: [2.2, 3.2], depth: 3, kids: [3, 4], kidLen: 0.62,
+    tropism: 0.32, wander: 0.4, crownW: [4.4, 6.2], crownH: [3.6, 4.8], crownY: 0.62,
+    clusterR: [0.42, 0.62], cards: 4, leafCells: BLOOM.crabapple, patch: BLOOM.crabapplePatch, inner: 0.6, flat: 0.8, lobes: 0.2,
+  },
+  // 梨：大株，冠卵圆略开展，树高 6–8 m（潇湘馆后院"大株梨花"）
+  pear: {
+    trunkH: [1.6, 2.4], trunkR: [0.18, 0.26], stems: [1, 1], gnarl: 0.45, twist: 0.25,
+    limbs: [4, 6], limbAng: [0.4, 0.8], limbLen: [2.4, 3.6], depth: 3, kids: [3, 4], kidLen: 0.62,
+    tropism: 0.3, wander: 0.45, crownW: [6.0, 8.2], crownH: [5.0, 6.8],
+    clusterR: [0.55, 0.78], cards: 4, leafCells: BLOOM.pear, patch: BLOOM.pearPatch, inner: 0.65, flat: 0.88, lobes: 0.24,
+  },
+  // 杏：开展圆冠，树高 5–6 m（稻香村"几百株杏花"）
+  apricot: {
+    trunkH: [0.9, 1.5], trunkR: [0.14, 0.22], stems: [1, 2], gnarl: 0.45, twist: 0.3,
+    limbs: [3, 5], limbAng: [0.6, 1.0], limbLen: [2.0, 3.0], depth: 3, kids: [3, 4], kidLen: 0.62,
+    tropism: 0.22, wander: 0.5, crownW: [5.0, 7.2], crownH: [3.6, 4.8],
+    clusterR: [0.45, 0.68], cards: 4, leafCells: BLOOM.apricot, patch: BLOOM.apricotPatch, inner: 0.55, flat: 0.85, lobes: 0.22,
+  },
+  // 梅：低矮、虬曲、枝条疏朗（栊翠庵红梅；基调光下只有新叶）
+  plum: {
+    trunkH: [0.6, 1.1], trunkR: [0.1, 0.16], stems: [1, 2], gnarl: 0.85, twist: 0.45,
+    limbs: [3, 5], limbAng: [0.6, 1.15], limbLen: [1.6, 2.7], depth: 3, kids: [2, 4], kidLen: 0.66,
+    tropism: 0.18, wander: 0.75, crownW: [3.6, 5.4], crownH: [2.8, 3.8],
+    clusterR: [0.34, 0.52], cards: 4, leafCells: BLOOM.plum, patch: BLOOM.plumPatch, inner: 0.4, flat: 0.85, lobes: 0.3,
+  },
+  // 桂花：常绿，基部多干，浓密圆冠，树高 3.5–5 m（藕香榭"岸上的两棵桂花"）
+  osmanthus: {
+    trunkH: [0.4, 0.8], trunkR: [0.08, 0.12], stems: [2, 4], spread: 1.2, gnarl: 0.25, twist: 0.2,
+    limbs: [5, 7], limbAng: [0.3, 0.7], limbLen: [1.8, 2.6], depth: 3, kids: [3, 4], kidLen: 0.6,
+    tropism: 0.3, wander: 0.35, crownW: [3.4, 4.6], crownH: [3.4, 4.6], crownY: 0.55,
+    clusterR: [0.42, 0.58], cards: 4, leafCells: BLOOM.osmanthus, patch: BLOOM.osmanthusPatch, inner: 1.0, flat: 0.95, lobes: 0.15,
+  },
+  // 玉兰：暮春花已谢、新叶初展；直立卵圆冠，树高 7–9 m（省亲别墅"玉兰绕砌"）
+  magnolia: {
+    trunkH: [1.8, 2.6], trunkR: [0.18, 0.26], stems: [1, 1], gnarl: 0.15, twist: 0.1, leader: true,
+    limbs: [5, 7], limbAng: [0.35, 0.65], limbLen: [2.6, 3.8], depth: 3, kids: [3, 4], kidLen: 0.6,
+    tropism: 0.35, wander: 0.3, crownW: [5.0, 6.8], crownH: [6.5, 8.5], crownY: 0.52,
+    clusterR: [0.6, 0.85], cards: 3, leafCells: BLOOM.magnolia, patch: BLOOM.magnoliaPatch, inner: 0.8, flat: 0.92, lobes: 0.2,
+  },
 };
+/** 小乔木（桃杏类）：叶团少、远级叶卡保留较多 */
+const SMALL = new Set(['peach', 'apricot', 'plum', 'crabapple', 'osmanthus']);
 export const TREE_SPECIES = Object.keys(SPEC);
 
 export function buildTree(species, seed, opts = {}) {
-  const S = SPEC[species];
+  const S = opts.spec ? { ...SPEC[species], ...opts.spec } : SPEC[species];
   const shrubby = species === 'shrub' || species === 'thicket';
   const rng = new RNG(`tree:${species}:${seed}`);
   const nz = new Simplex(hashString(`treeN:${species}:${seed}`));
@@ -180,7 +226,7 @@ export function buildTree(species, seed, opts = {}) {
     else if (species === 'huai' || species === 'elm') grow(trunkTops[0].p, v3.norm([lean[0], 1, lean[1]]), crownH * 0.45, trunkTops[0].r * 0.65, 1);
   }
   // fill the envelope: extra clusters on the outer shell so the crown reads as a full, lumpy mass
-  const extra = Math.round((species === 'shrub' ? 10 : species === 'thicket' ? 44 : species === 'peach' ? 40 : 64) * (S.inner + 0.3));
+  const extra = Math.round((species === 'shrub' ? 10 : species === 'thicket' ? 44 : SMALL.has(species) ? 40 : 64) * (S.inner + 0.3));
   for (let i = 0; i < extra; i++) {
     const d = v3.norm(rng.sphere());
     if (d[1] < -0.5 && !shrubby) continue;
@@ -328,8 +374,8 @@ export function buildTree(species, seed, opts = {}) {
     if (!shrubby) emitWood(bark, S.stems[1] > 1 ? 1 : 0, [5, 3], 0.06);
     // (r5) more, smaller clumps: every clump shades like a small sphere (sunlit cap, dark underside), so the
     // crown reads as a mosaic of lit pads and dark holes at 10-40 px instead of a few smooth lobes
-    emitBlobs(blob, clusterBlobs(species === 'shrub' ? 5 : species === 'peach' ? 9 : species === 'thicket' ? 12 : 15), [5, 3], species === 'shrub' ? 0.95 : 0.7, patch);
-    if (species !== 'shrub') emitCards(card, new RNG('cards2' + seed + species), 1, 1.75, species === 'thicket' ? 0.4 : species === 'peach' ? 0.55 : 0.5);
+    emitBlobs(blob, clusterBlobs(species === 'shrub' ? 5 : SMALL.has(species) ? 9 : species === 'thicket' ? 12 : 15), [5, 3], species === 'shrub' ? 0.95 : 0.7, patch);
+    if (species !== 'shrub') emitCards(card, new RNG('cards2' + seed + species), 1, 1.75, species === 'thicket' ? 0.4 : SMALL.has(species) ? 0.55 : 0.5);
     lods.push({ bark: bark.count ? bark.build() : null, blob: blob.build(), card: card.count ? card.build() : null, tris: bark.triangles + blob.triangles + card.triangles });
   }
   // LOD3

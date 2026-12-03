@@ -21,6 +21,8 @@ export const MODULE_ORDER = [
 ];
 
 import { SHADOW_CULL } from '../core/shadowcull.js';
+import { SHOTS } from './shots.js';
+import { heightAt } from './heightfield.js';
 
 /**
  * perf r4：植被的远级联阴影 LOD。植被分页网格名为 veg:<变体>:L<l>:<部件>:p<k>。
@@ -59,7 +61,25 @@ function vegShadowResolver(engine) {
   };
 }
 
+/**
+ * director r1：把 shots.js 里每个镜头的框景树（frame）与主体保护点（hero）写进 registry，供 vegetation 使用。
+ * 机位读 SHOTS 的当前值（含 camN 开发参数覆盖），所以试机位时框景与保护跟着走。
+ * vegetation/scatter.js 用 HERO[0].pts[0] 的 x 作粗筛（±260 m），所以 x 接近园心的镜头排在最前。
+ */
+function directorRegistry(engine) {
+  const R = engine.registry;
+  R.frameTrees = [...(R.frameTrees || [])];
+  const hero = [];
+  for (const s of SHOTS) {
+    for (const f of s.frame || []) R.frameTrees.push(f);
+    if (s.hero?.length) hero.push({ shot: s.id, cam: s.pos.slice(), pts: s.hero.map(([x, z, h]) => [x, heightAt(x, z) + h, z]) });
+  }
+  hero.sort((a, b) => Math.abs(a.pts[0][0]) - Math.abs(b.pts[0][0]));
+  R.vegetationHero = [...hero, ...(R.vegetationHero || [])];
+}
+
 export async function buildWorld(engine) {
+  directorRegistry(engine);
   const skip = (engine.params.get('skip') || '').split(',').filter(Boolean);
   const only = (engine.params.get('only') || '').split(',').filter(Boolean);
   for (const name of MODULE_ORDER) {

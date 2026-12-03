@@ -10,6 +10,7 @@ import { brickMaterial } from '../materials/brick.js';
 import { marbleMaterial } from '../materials/marble.js';
 import { goldMaterial, bronzeMaterial } from '../materials/metal.js';
 import { cached } from '../core/materials.js';
+import { thatchMaterial, mudMaterial } from '../materials/thatch.js';
 
 /**
  * 不投影的材质键（第 4 轮，压阴影三角形）：彩画（梁枋、斗拱、槅扇、挂落——都在屋檐的阴影里）、天花暗面、地面铺装。
@@ -26,13 +27,15 @@ export const NO_CAST = /^(painted|dark|paving|path|pebble)$/;
  *   brick redwall whitewall tiger paving path pebble   砖石（brick.js）
  *   gold                              鎏金（metal.js）
  *   bronze                            青铜（风铎等，metal.js）
+ *   tile:thatch / thatch              茅草屋面（第 1 轮 hengwu 追加，thatch.js；tiles: 'thatch'）
+ *   mud                               黄泥墙 / 土壁（第 1 轮 hengwu 追加，thatch.js）
  */
 export function materialFor(key) {
   const [k, a, b] = key.split(':');
   switch (k) {
     case 'red': case 'green': case 'dark': case 'black': case 'wood': case 'blue': case 'white': case 'yellow': return lacquerMaterial({ color: k });
     case 'painted': return paintedMaterial();
-    case 'tile': return tileMaterial({ field: a || 'grey', edge: b || a || 'grey' });
+    case 'tile': if (a === 'thatch') return thatchMaterial(); return tileMaterial({ field: a || 'grey', edge: b || a || 'grey' });
     case 'marble': return cached('cn:marble', () => marbleMaterial({ variant: 'polished', tint: 0xf4f1ea, overrides: { weather: 0.35, lichen: 0.1, streaks: 0.45, rough: 0.5, polish: 0.35, veins: 0.45, chips: 0.05, warmth: 0.15 } }));
     case 'bluestone': return cached('cn:bluestone', () => marbleMaterial({ variant: 'weathered', tint: 0xa8b0b2, seed: 3, overrides: { weather: 0.6, lichen: 0.45, streaks: 0.6, rough: 0.7, polish: 0.05, veins: 0.15, chips: 0.5, warmth: 0.0 } }));
     case 'brick': return brickMaterial({ variant: 'grey' });
@@ -45,6 +48,8 @@ export function materialFor(key) {
     // 第 6 轮：鎏金更饱和、略粗糙（原 metal.js 默认色在天光反射下读成淡棕黄，花栏、宝顶偏淡）
     case 'gold': return cached('cn:gold6', () => goldMaterial({ wear: 0.25, color: new THREE.Color(0.86, 0.5, 0.12), dark: new THREE.Color(0.24, 0.12, 0.03), roughness: 0.36 }));
     case 'bronze': return cached('cn:bronze', () => bronzeMaterial({}));
+    case 'thatch': return thatchMaterial();
+    case 'mud': return mudMaterial();
     default: return lacquerMaterial({ color: 'red' });
   }
 }

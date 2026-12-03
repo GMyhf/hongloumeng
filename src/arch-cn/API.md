@@ -278,3 +278,20 @@ red = 宫墙红墙黄瓦（下碱青砖），grey = 青砖墙，white = 粉墙�
 - **测试**：`?module=arch_cn&set=7`：四座同形绿琉璃小殿 + 宫墙的颜色对照（v0 = 当前正式值；`cmp=1` 时 v1–v3 换候选色），视角 0 俯视、1 平视、2 自北。
 - **远景地标**：万寿山、玉泉山的低模剪影由 landscape 在 `src/terrain/landmarks.js` 做了（`registry.terrain.landmarks`，约 2.5k 三角形），
   arch 这边不重复建，避免同一处出现两座佛香阁。
+
+## 茅草屋面与黄泥墙（大观园第 1 轮 hengwu 追加，全部向后兼容；不传新参数时行为不变）
+- **茅草屋面** `tiles: 'thatch'`（buildHall / buildTower / buildPavilion / buildCorridor 都可用，roof 类型不限；稻香村、芦雪庵"茅檐土壁"）：
+  材质键 `tile:thatch:thatch`（kit.js → `src/materials/thatch.js` 的 `thatchMaterial()`：沿坡草秆纹、每 0.32 m 一层铺草搭接暗线、
+  灰褐风化斑、檐口与背阴处青苔，反照率 (0.30, 0.25, 0.16)）。roof.js 在茅草模式下（kit 釉色键含 thatch，或 `buildRoof(kit, { thatch: true })`）：
+  不出筒瓦、勾头滴水、椽子、正吻、垂兽、走兽、翼角构件；起翘 ≤ 0.1 m、冲出 ≤ 0.08 m；正脊 / 垂脊 / 戗脊截面改为圆滚草脊；
+  檐口连檐带改为草秆截面（瓦材质 aux.w = 4）；望板与博风板用本色木 `wood`；歇山山花用黄泥 `mud`。
+  buildHall 里茅草屋面另外：屋面厚 0.34 m、举架较直（k0 0.58 / k1 0.82）、默认 `painting: 'wood'`（本色木梁枋、无雀替）、
+  默认 `wallMat: 'mud'`（实墙开间、槛墙、硬山/悬山山墙为土壁，门窗槛框为本色木）。
+  例：`S.hall(0, 0, 'S', { n: 5, bw: 3.2, depth: 6.2, roof: 'xieshan', tiles: 'thatch', columnColor: 'wood', porch: 0, plaque: false })`（五间约 9 千三角形，preview）。
+- **黄泥墙** `buildWall(pts, { style: 'mud', height: 1.75 })`（`S.wall(pts, 'mud', { height })`）：夯土墙身（材质键 `mud` → `mudMaterial()`：
+  0.14 m 版筑层理、草筋、泥皮剥落、细裂、雨渍与墙脚返潮，反照率 (0.38, 0.30, 0.19)），墙头不出瓦帽，改为圆拱稻草盖顶 + 两侧参差下垂的草梢
+  （"墙头皆用稻茎掩护"）。默认高 1.8 m、厚 0.6 m；openings 照常可用。
+- **新选项** `buildHall({ wallMat })`：实墙开间（doors 'wall'）的墙身与槛墙材质键，如 `'brick'`（一色水磨砖墙，蘅芜苑）、`'mud'`、`'whitewall'`；
+  不给时保持原来的"下碱青砖 + 红灰抹面"。`painting: 'wood'`：本色木梁枋（parts.js `paintedBeam` 新增 style 'wood'）。
+- **新材质键**（kit.js `materialFor`）：`thatch`（= `tile:thatch:thatch`，草顶、草脊、草帘等自制几何用）、`mud`（黄泥墙、土壁、泥路；aux.z = 地面高，
+  墙脚返潮用，与 brick.js 相同的 `auxZGround` 约定）。

@@ -1,4 +1,5 @@
-// 植被模块：北京乡土树种——垂柳、油松、白皮松、侧柏/桧柏、国槐、榆、银杏、梧桐、桃杏、竹丛、灌木。
+// 植被模块：北京乡土树种——垂柳、油松、白皮松、侧柏/桧柏、国槐、榆、银杏、梧桐、桃杏、竹丛、灌木；
+// 第 1 轮 flora 加大观园花木：芭蕉、西府海棠、梨、杏、梅、桂花、玉兰（原著依据见 src/vegetation/atlas.js 花木图集一节）。
 // 全部几何与纹理在代码里生成（src/vegetation/*、src/materials/foliage.js），零外部素材。
 //   build(engine)：按地形、水面、建筑占地（engine.footprints）与挂点（engine.slots）散布全园植被，
 //                  按当前镜头逐实例分 LOD（近景真几何叶片 → 叶团 → billboard）并剔除。
@@ -49,6 +50,10 @@ export async function test(engine) {
   // --- 视角 1：阔叶一排（国槐、榆、银杏、梧桐、桃杏、竹丛、灌木、灌丛）
   const row1 = [lib.huai[0], lib.huai[1], lib.elm[0], lib.ginkgo[0], lib.wutong[0], lib.peach[0], lib.peach[1], lib.bamboo[0], lib.shrub[0], lib.thicket[0]];
   row1.forEach((v, i) => place(v, 300 - 40.5 + i * 9, -30 - (i % 2) * 5, 1, i * 0.9));
+  // --- 视角 8/9（第 1 轮 flora）：大观园花木一排——芭蕉、西府海棠、梨、杏、梅、桂花、玉兰
+  const row2 = [lib.banana[0], lib.banana[1], lib.crabapple[0], lib.crabapple[1], lib.pear[0], lib.apricot[0], lib.apricot[1], lib.plum[0], lib.osmanthus[0], lib.magnolia[0], lib.banana[2] || lib.banana[0]];
+  const x2 = [-26, -22, -16, -9, -1, 8, 15, 21, 26, 32, 37];
+  row2.forEach((v, i) => place(v, -600 + x2[i], -30 - (i % 2) * 4, 1, i * 1.3));
   // --- 视角 2/5：一片混交林（土山松柏林 + 水边柳 + 槐榆杂木），从高处俯瞰（≈ 镜头 2 的距离）
   for (let i = 0; i < 3500; i++) {
     const x = rng.range(-500, 500), z = rng.range(-1400, -250);
@@ -66,7 +71,8 @@ export async function test(engine) {
       m.position.set(x, 12, -3000); m.userData.noPatch = true; m.material.userData.noPatch = true;
       engine.scene.add(m);
     };
-    mk(coniferAtlas(), -21); mk(leafAtlas(), 0); mk(willowAtlas(), 21);
+    const { bloomAtlas } = await import('../vegetation/atlas.js');
+    mk(coniferAtlas(), -21); mk(leafAtlas(), 0); mk(willowAtlas(), 21); mk(bloomAtlas(), 42);
   }
   const sun = P.get('sunEl') ? { azimuth: Number(P.get('sunAz') || 125), elevation: Number(P.get('sunEl')) } : { azimuth: 150, elevation: 38 };
   const views = [
@@ -78,6 +84,10 @@ export async function test(engine) {
     { pos: [0, 400, 600], target: [0, 0, -800], fov: 45 },          // 5 高空俯瞰（billboard 带）
     { pos: [0, 12, -2965], target: [0, 12, -3000], fov: 50 },       // 6 图集（?atlas=1）
     { pos: [284, 2.0, -4], target: [282, 4, -32], fov: 55 },        // 7 桃杏、竹、灌木近景
+    { pos: [-594, 3.0, 4], target: [-594, 3.5, -32], fov: 64 },     // 8 大观园花木一排（芭蕉、海棠、梨、杏、梅、桂、玉兰）
+    { pos: [-625, 1.8, -23], target: [-622, 1.4, -32], fov: 62 },  // 9 芭蕉近景
+    { pos: [-594, 60, 140], target: [-594, 2, -30], fov: 30 },      // 10 花木远景（中远级 LOD 与 billboard）
+    { pos: [10, 12, -2950], target: [10, 12, -3000], fov: 60 },     // 11 四张图集（?atlas=1）
   ];
   return { views: views.map((v) => ({ ...v, sun })) };
 }

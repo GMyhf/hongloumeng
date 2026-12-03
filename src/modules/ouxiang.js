@@ -1,41 +1,41 @@
-// ouxiang：藕香榭（池中水榭，惜春作画处）、紫菱洲缀锦楼（贾迎春）、暖香坞（蓼风轩，贾惜春）、芦雪庵。
-// 第三十八回藕香榭："盖在池中，四面有窗，左右有曲廊可通，亦是跨水接岸，后面又有曲折竹桥暗接"。
-// 第四十九回芦雪庵："盖在傍山临水河滩之上，一带几间，茅檐土壁，槿篱竹牖，推窗便可垂钓，四面都是芦苇掩覆"。
-// 阶段 0 体量，第 1 轮 ouxiang 代理细化（竹桥、茅檐、芦苇、缀锦楼院落）。
-import * as ARCH from '../arch-cn/index.js';
-import * as L from '../world/layout.js';
-import { siteOf, newOut, finishOut, siteTest, bridgeBetween, shoreFrom, waterBase } from '../sites/common.js';
+// ouxiang：藕香榭（池中水榭，螃蟹宴处）、紫菱洲缀锦楼（贾迎春）、暖香坞蓼风轩（贾惜春）、芦雪庵。
+// 名物依据（详见 src/sites/ouxiang/*.js 文件头）：
+//   第三十八回藕香榭："盖在池中，四面有窗，左右有曲廊可通，亦是跨水接岸，后面又有曲折竹桥暗接"；
+//     "那山坡下两棵桂花开的又好"；"柱上挂的黑漆嵌蚌的对子……芙蓉影破归兰桨，菱藕香深写竹桥"。
+//   第七十九回紫菱洲："岸上的蓼花苇叶，池内的翠荇香菱"；缀锦楼（第三十七回起为迎春住处）。
+//   第五十回暖香坞："进了门楼，入了夹道，东西两边皆是过街门……'穿云'……'度月'……进了向南的正门……
+//     从里边游廊过去，便是惜春卧房，门斗上有'暖香坞'三个字"；蓼风轩。
+//   第四十九回芦雪庵："盖在傍山临水河滩之上，一带几间，茅檐土壁，槿篱竹牖，推窗便可垂钓，四面都是芦苇掩覆，
+//     一条去径逶迤穿芦度苇过去，便是藕香榭的竹桥了"。
+// 第 1 轮 ouxiang 代理：竹桥（真竹构）、池中小岛竹栏、黑漆嵌蚌对子、曲廊石墩、缀锦楼临水平台与菱荇、
+//   暖香坞门楼夹道游廊、芦雪庵茅檐土壁（hengwu 的 tiles:'thatch'）竹牖钓台槿篱去径与芦苇挂点。
+import { newOut, finishOut, siteTest } from '../sites/common.js';
+import { buildOuxiangxie } from '../sites/ouxiang/ouxiangxie.js';
+import { buildZiling, buildNuanxiang } from '../sites/ouxiang/ziling.js';
+import { buildLuxue } from '../sites/ouxiang/luxue.js';
+import { newCustom, finishCustom } from '../sites/ouxiang/custom.js';
 
 export async function build(engine) {
   const t0 = performance.now();
   const out = newOut('ouxiang');
-  const det = engine.quality.detail;
-  // ---- 藕香榭：池中三间卷棚歇山水榭，四面槛窗；北、东两道曲桥接岸
-  const oc = L.SITES.ouxiang.center;
-  const b = waterBase(oc[0], oc[1], 0.9);
-  const g = ARCH.buildHall({ n: 3, bays: [3.8, 3.2], depth: 7, roof: 'juanpeng_xieshan', tiles: 'grey', painting: 'suzhi', columnColor: 'green', porch: 1.2,
-    doors: { front: 'mixed', back: 'windows', sides: 'windows' }, platform: { height: b.height, material: 'bluestone', steps: 'none' }, plaque: true, rng: engine.rng('ouxiang'), detail: det });
-  g.name = '藕香榭';
-  ARCH.placeOnSite(engine, g, [oc[0], b.y, oc[1]], L.SITES.ouxiang.heading);
-  for (const s of engine.slots.plaque || []) if (s.tag === '藕香榭') s.text = '藕香榭';
-  out.groups.push(g);
-  for (const [brg, rail] of [[0, 'wood'], [90, 'wood']]) {
-    const sh = shoreFrom(oc, brg, 1.5);
-    if (!sh) continue;
-    const r = (brg * Math.PI) / 180;
-    bridgeBetween(engine, out, [oc[0] + Math.sin(r) * 6, oc[1] - Math.cos(r) * 6], sh, { type: 'zigzag', width: 1.8, rail, detail: det, name: '藕香榭竹桥' });
-  }
-  // ---- 紫菱洲缀锦楼：两层卷棚，面东临池
-  const Z = siteOf(engine, 'zilingzhou', out);
-  Z.courtyard({ x: 0, z: 0, w: 32, d: 30, main: { tower: true, storeys: 2, n: 5, bw: 3.4, depth: 8, roof: 'juanpeng_xieshan', tiles: 'grey', painting: 'suzhi', lower: 'closed' }, wings: false, gate: 'chuihua', wall: 'white', slots: true, mainName: '缀锦楼', trees: ['willow', 'peach'] });
-  // ---- 暖香坞（蓼风轩）
-  const N = siteOf(engine, 'nuanxiang', out);
-  N.courtyard({ x: 0, z: 0, w: 32, d: 30, main: { n: 3, bw: 3.4, depth: 7, roof: 'juanpeng_yingshan', tiles: 'grey', painting: 'suzhi' }, wings: { n: 3, bw: 2.8, depth: 5 }, gate: 'chuihua', wall: 'white', slots: true, mainName: '暖香坞', trees: ['bamboo', 'peach'] });
-  // ---- 芦雪庵：临水几间，茅檐（阶段 0 先用灰瓦卷棚悬山）
-  const X = siteOf(engine, 'luxue', out);
-  X.hall(0, 0, 'S', { n: 5, bw: 3.0, depth: 6, roof: 'juanpeng_xuanshan', tiles: 'grey', painting: 'plain', porch: 0, platform: { height: 0.4, material: 'bluestone', steps: 'front' } }, { slots: true, text: '芦雪庵', name: '芦雪庵' });
+  const C = newCustom();
+  const T = {};
+  let t = performance.now();
+  const ox = buildOuxiangxie(engine, out, C);
+  T.ouxiangxie = performance.now() - t; t = performance.now();
+  const zl = buildZiling(engine, out, ox.land);
+  T.ziling = performance.now() - t; t = performance.now();
+  buildNuanxiang(engine, out);
+  T.nuanxiang = performance.now() - t; t = performance.now();
+  const lx = buildLuxue(engine, out, C);
+  T.luxue = performance.now() - t; t = performance.now();
   const tris = finishOut(engine, out, 'ouxiang');
-  console.log(`[ouxiang] ${out.stats.buildings} 座、桥 ${out.stats.bridges}，${(tris / 1e3).toFixed(0)} k 三角形，${Math.round(performance.now() - t0)} ms`);
+  const ctris = finishCustom(engine, C, 'ouxiang', { noCast: ['couplet'] });
+  T.merge = performance.now() - t;
+  const ms = Math.round(performance.now() - t0);
+  const fmt = (o) => Object.entries(o).map(([k, v]) => `${k} ${Math.round(v)}`).join('、');
+  console.log(`[ouxiang] ${out.stats.buildings} 座、桥 ${out.stats.bridges}；建筑 ${(tris / 1e3).toFixed(0)} k + 竹木茅泥 ${(ctris / 1e3).toFixed(0)} k + 菱荇 ${(zl.lingTris / 1e3).toFixed(0)} k 三角形；芦苇挂点 ${lx.reeds}；${ms} ms（${fmt(T)}）`);
+  engine.registry.ouxiang = { tris: tris + ctris + zl.lingTris, ms };
 }
 
 export async function test(engine) { return siteTest(engine, build, [8, 11]); }

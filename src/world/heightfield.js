@@ -111,8 +111,9 @@ function revetBase(x, z) {
   const pd = padSD(x, z, 40);
   r = Math.max(r, 1 - smoothstep(4, 22, pd));
   const sp = L.SITES.qinfangting.center;
-  if (Math.hypot(x - sp[0], z - sp[1]) < 26) r = Math.max(r, 0.9);      // 沁芳亭桥两岸
+  if (Math.hypot(x - sp[0], z - sp[1]) < 13) r = Math.max(r, 0.9);      // 沁芳亭桥两岸（"白石为栏，环抱池沿"：只在桥头一带）
   if (regularNear(x, z) < 8) r = 1.5;                                      // 石砌规整河道
+  r *= 1 - beachAt(x, z);                                                  // 芦雪庵河滩：不做驳岸
   return r;
 }
 /** 驳岸权重 0..1（1 = 青石驳岸，0 = 自然缓坡），带分段噪声 */
@@ -122,16 +123,63 @@ export function revetAt(x, z) {
 }
 
 // ------------------------------------------------------------ 水体
+/** 折线最近点：{ d, i（段号）, t（段内 0..1）, s（弧长）, tx, tz（切线） } */
+function nearestOnPolyline(x, z, pts) {
+  let best = Infinity, bi = 0, bt = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
+    const ex = bx - ax, ez = bz - az;
+    const t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez), 0, 1);
+    const dx = x - ax - ex * t, dz = z - az - ez * t;
+    const d = dx * dx + dz * dz;
+    if (d < best) { best = d; bi = i; bt = t; }
+  }
+  const [ax, az] = pts[bi], [bx, bz] = pts[bi + 1];
+  const l = Math.hypot(bx - ax, bz - az) || 1;
+  return { d: Math.sqrt(best), i: bi, t: bt, tx: (bx - ax) / l, tz: (bz - az) / l };
+}
+/** 溪在最近点处的水面宽（widths 沿折点线性插值，再叠 ±10% 的缓慢收放） */
+function streamWidth(w, q) {
+  const W = w.widths ? lerp(w.widths[q.i], w.widths[q.i + 1], q.t) : w.width;
+  return W * (1 + 0.1 * Math.sin((q.i + q.t) * 2.1 + w.points.length));
+}
 function shapeSD(w, x, z) {
   if (w.type === 'ellipse') { const [cx, cz, rx, rz] = w.shape; return sdEllipse(x, z, cx, cz, rx, rz); }
   if (w.type === 'poly') return sdPolygon(x, z, w.points);
   if (w.type === 'stream') {
-    const q = distPolyline(x, z, w.points);
-    // 溪宽沿程收放（±18%）：溪流不是等宽的渠
-    return q.d - (w.width / 2) * (1 + 0.18 * Math.sin(q.t * 23.0 + w.points.length));
+    const q = nearestOnPolyline(x, z, w.points);
+    // 溪宽沿程收放：窄处 5–6 m（蜂腰桥），宽处 13–14 m（沁芳亭桥、入池口）
+    return q.d - streamWidth(w, q) / 2;
   }
   return 1e9;
 }
+
+/** 石矶（溪中横卧的一道石，水"泻于石隙之下"）：世界坐标、流向（单位向量，顺水）、该处溪宽、沿流长度 */
+export const RIFFLES = [];
+for (const w of L.WATERS) {
+  if (w.type !== 'stream' || !w.riffles) continue;
+  for (const r of w.riffles) {
+    const q = nearestOnPolyline(r.at[0], r.at[1], w.points);
+    const [ax, az] = w.points[q.i];
+    const cx = ax + (w.points[q.i + 1][0] - ax) * q.t, cz = az + (w.points[q.i + 1][1] - az) * q.t;
+    RIFFLES.push({ water: w.name, x: cx, z: cz, tx: q.tx, tz: q.tz, width: streamWidth(w, q), len: r.len ?? 4 });
+  }
+}
+/** 石矶处的河床抬升：返回抬升后的床面高（不在石矶范围内返回 -Infinity） */
+function riffleBed(x, z) {
+  let h = -Infinity;
+  for (const R of RIFFLES) {
+    const dx = x - R.x, dz = z - R.z;
+    const a = dx * R.tx + dz * R.tz, c = -dx * R.tz + dz * R.tx;
+    if (Math.abs(a) > R.len || Math.abs(c) > R.width) continue;
+    // 上游一侧缓、下游一侧陡（跌水）；横向两端接岸
+    const along = a < 0 ? 1 - smoothstep(0, R.len, -a) : 1 - smoothstep(0.2 * R.len, 0.6 * R.len, a);
+    const v = -0.12 + 0.06 * nBed.noise2(x / 1.3, z / 1.3) - 0.5 * (1 - along);
+    h = Math.max(h, v);
+  }
+  return h;
+}
+
 const W_BB = L.WATERS.map((w) => {
   const P = w.type === 'ellipse' ? [[w.shape[0] - w.shape[2], w.shape[1] - w.shape[3]], [w.shape[0] + w.shape[2], w.shape[1] + w.shape[3]]] : w.points;
   const xs = P.map((p) => p[0]), zs = P.map((p) => p[1]), m = (w.width || 0) + 30;
@@ -173,9 +221,27 @@ export function kunmingSD() { return 1e9; }
 
 /** 不经缓存的精确水体 SDF */
 export function waterSDFExact(x, z) {
-  const d = waterCore(x, z), r = regularWater(x, z);
-  if (d > 25) return Math.min(d, r); // 远离岸线：噪声无关紧要
-  return Math.min(d + shoreNoise(x, z), r);
+  // 岸线摆动按水体缩放（shoreNoise 属性，缺省 1）：细渠（潇湘馆引泉）只摆一点，不被噪声打断
+  const r = regularWater(x, z);
+  let dmin = 1e9;
+  for (let i = 0; i < L.WATERS.length; i++) {
+    const w = L.WATERS[i];
+    if (w.regular || !inBB(x, z, W_BB[i])) continue;
+    dmin = Math.min(dmin, shapeSD(w, x, z));
+  }
+  for (const w of L.WATERS) for (const is of w.islands || []) dmin = Math.max(dmin, -(Math.hypot(x - is[0], z - is[1]) - is[2]));
+  if (dmin > 25) return Math.min(dmin, r); // 远离岸线：噪声无关紧要
+  const n = shoreNoise(x, z);
+  let dn = 1e9;
+  for (let i = 0; i < L.WATERS.length; i++) {
+    const w = L.WATERS[i];
+    if (w.regular || !inBB(x, z, W_BB[i])) continue;
+    const sd = shapeSD(w, x, z);
+    if (sd > dmin + 6) continue;
+    dn = Math.min(dn, sd + n * (w.shoreNoise ?? 1));
+  }
+  for (const w of L.WATERS) for (const is of w.islands || []) dn = Math.max(dn, -(Math.hypot(x - is[0], z - is[1]) - is[2]) + n);
+  return Math.min(dn, r);
 }
 
 // ---- 1 m 栅格缓存（园区范围）
@@ -199,8 +265,29 @@ function buildWaterGrid() {
       data[j * nx + i] = c > 35 ? c : waterSDFExact(x, z);
     }
   }
-  WG = { nx, nz, data };
+  // 名义水深栅格（4 m）：取 SDF 最小的水体的 depth（溪 0.45–0.6 m 清浅见底，大池 1.4 m）
+  const depthC = new Float32Array(cnx * cnz);
+  for (let j = 0; j < cnz; j++) for (let i = 0; i < cnx; i++) {
+    const x = G.x0 + i * C, z = G.z0 + j * C;
+    let best = 1e9, dep = 1.2;
+    for (let w = 0; w < L.WATERS.length; w++) {
+      if (!inBB(x, z, W_BB[w])) continue;
+      const d = shapeSD(L.WATERS[w], x, z);
+      if (d < best) { best = d; dep = L.WATERS[w].depth ?? 1.2; }
+    }
+    depthC[j * cnx + i] = dep;
+  }
+  WG = { nx, nz, data, depth: { data: depthC, nx: cnx, nz: cnz, cell: C } };
   return WG;
+}
+/** 名义水深（米，常水位下）：按最近的水体插值 */
+export function nominalDepth(x, z) {
+  const G = WATER_GRID;
+  const g = WG || buildWaterGrid();
+  const D = g.depth;
+  const fx = clamp((x - G.x0) / D.cell, 0, D.nx - 1.001), fz = clamp((z - G.z0) / D.cell, 0, D.nz - 1.001);
+  const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j, d = D.data, o = j * D.nx + i;
+  return (d[o] * (1 - tx) + d[o + 1] * tx) * (1 - tz) + (d[o + D.nx] * (1 - tx) + d[o + D.nx + 1] * tx) * tz;
 }
 
 /** 水体有符号距离（米）：< 0 在水中，> 0 在岸上。由 terrain 定义，water 等模块据此取形。 */
@@ -395,6 +482,42 @@ export function scarpLines(step = 1.0) {
   });
 }
 
+// ------------------------------------------------------------ 翠嶂"曲径通幽"
+// 第十七回："只见迎面一带翠嶂挡在前面……白石崚嶒……其中微露羊肠小径"、"说着，进入石洞来"。
+// 一条约 2.2 m 宽的蹬道从翠嶂南麓入口穿过叠石山芯到北麓：土山芯沿路切开到地坪，
+// rockery/cuizhang.js 的叠石在 cave 段（弧长比例）合拢成洞顶，其余段是露天的石峡。
+// 坐标随 SITES.cuizhang 平移（局部 +x 东、+z 南）。
+const _CZC = L.SITES.cuizhang.center;
+export const CUIZHANG = {
+  center: _CZC,
+  /** 曲径中心线（自南向北，世界坐标） */
+  path: [[-4, 15], [-3, 8.5], [-0.6, 4.5], [2, 0.8], [1.6, -3], [-1.4, -6.4], [-3.2, -10], [-2.6, -16]].map(([x, z]) => [_CZC[0] + x, _CZC[1] + z]),
+  width: 2.2,
+  /** 山洞（有顶）段：路线弧长比例 [起, 止] */
+  cave: [0.22, 0.6],
+  /** 叠石山体的局部范围（米）：x 半宽、南面 z、北面 z、峰顶高（地坪以上） */
+  extent: { hx: 23, zs: 8, zn: -10, top: 15 },
+};
+const _CZ_BB = (() => { const xs = CUIZHANG.path.map((p) => p[0]), zs = CUIZHANG.path.map((p) => p[1]); return [Math.min(...xs) - 6, Math.min(...zs) - 6, Math.max(...xs) + 6, Math.max(...zs) + 6]; })();
+/** 曲径切口：返回切开后的地面上限（相对 GROUND）；远离时返回 Infinity */
+function cuizhangCut(x, z) {
+  if (x < _CZ_BB[0] || x > _CZ_BB[2] || z < _CZ_BB[1] || z > _CZ_BB[3]) return Infinity;
+  const d = distPolyline(x, z, CUIZHANG.path).d - CUIZHANG.width / 2;
+  // 切口比石峡宽 0.6 m：土壁藏在两侧叠石里，露在外面的只有平整的路面
+  return 0.06 + Math.max(0, d - 0.6) * 1.8 + 0.04 * noiseB.noise2(x / 1.7, z / 1.7);
+}
+
+// ------------------------------------------------------------ 芦雪庵河滩
+// 第四十九回："原来这芦雪庵盖在傍山临水河滩之上，一带几间，茅檐土壁，槿篱竹牖，推窗便可垂钓，四面都是芦苇掩覆"。
+// 芦雪庵周围 40 m 内的溪岸改为宽而低平的河滩（滩面高出水面约 0.2–0.35 m，10 m 外才回到地坪），不做驳岸。
+const _LX = L.SITES.luxue.center;
+/** 河滩权重 0..1（芦雪庵一带） */
+export function beachAt(x, z) {
+  const d = Math.hypot(x - _LX[0], (z - _LX[1]) * 0.8);
+  if (d > 52) return 0;
+  return 1 - smoothstep(30, 50, d + 6 * nRev.noise2(x / 14, z / 14));
+}
+
 /** 平地（未下挖水体）的高度：地坪 + 起伏 + 土山（含陡坎），台地处抹平 */
 export function groundAt(x, z) {
   const pad = padMask(x, z);
@@ -406,20 +529,28 @@ export function groundAt(x, z) {
     const sh = hillsPart(x, z, 1);
     if (sh > 0) land = Math.max(land, sh * smoothstep(-2, SOFT_MAX, padSD(x, z, SOFT_MAX + 2)) + (1 - pad) * micro);
   }
+  land = Math.min(land, cuizhangCut(x, z));
   return L.GROUND + Math.max(land, hillsPart(x, z, 2)) + plainAt(x, z);
 }
 
 /** 驳岸岸顶高度：地坪 g 不高于 GROUND + 0.9 时即 g；更高（土山临水）时限在 GROUND + 0.9 */
 export function revetTop(g) { return Math.min(g, L.GROUND + 0.9); }
-/** 岸坡剖面：s = waterSDF，g = 平地高度，r = 驳岸权重 */
-function bankProfile(x, z, s, g, r) {
-  const depth = 1.2 + 0.4 * nBed.fbm2(x / 40, z / 40, 3);
+/** 岸坡剖面：s = waterSDF，g = 平地高度，r = 驳岸权重，b = 河滩权重 */
+function bankProfile(x, z, s, g, r, b) {
+  const dn = nominalDepth(x, z);
+  const depth = dn * (1 + 0.28 * nBed.fbm2(x / 40, z / 40, 3)) * (1 - 0.35 * b);
   let hn, hr;
   if (s >= 0) {
     // 自然缓坡：坡宽随岸上高度增加；近水处略陡、坡顶圆缓
     const wn = 3 + 2 * (0.5 + 0.5 * nRev.noise2(x / 18, z / 18)) + 1.6 * Math.max(0, g - L.GROUND);
     const t = clamp(s / wn, 0, 1);
     hn = g * (1 - (1 - t) * (1 - t));
+    if (b > 0) {
+      // 河滩：水边 1.2 m 内升到 0.2–0.35 m，再平铺约 6 m，之后缓坡回到地坪
+      const flat = 0.2 + 0.15 * (0.5 + 0.5 * nBed.noise2(x / 6, z / 6));
+      const hb = s < 1.2 ? lerp(-0.03, flat, smoothstep(0, 1.2, s)) : lerp(flat, g, smoothstep(0.5, 1.0, s / 11));
+      hn = lerp(hn, Math.min(hn, hb), b);
+    }
     // 青石驳岸：0.6 m 内从水下直立到岸顶
     const top = revetTop(g);
     if (s <= 0.6) hr = lerp(-0.3, top, smoothstep(0, 0.6, s));
@@ -427,8 +558,12 @@ function bankProfile(x, z, s, g, r) {
     else { const t2 = clamp((s - 0.6) / (2 + 1.4 * (g - top)), 0, 1); hr = lerp(top, g, 1 - (1 - t2) * (1 - t2)); }
   } else {
     const ws = -s;
-    hn = -depth * Math.pow(smoothstep(0, 10, ws), 0.8);
+    // 浅溪的岸坡更短（溪心 3–5 m 内就到底），大池 10 m 才到最深
+    const ramp = 3 + 7 * clamp(dn / 1.4, 0, 1);
+    hn = -depth * Math.pow(smoothstep(0, ramp, ws), 0.8);
     hr = -0.3 - (depth - 0.3) * smoothstep(0, 4, ws);
+    const rb = riffleBed(x, z);
+    if (rb > -Infinity) { hn = Math.max(hn, rb); hr = Math.max(hr, rb); }
   }
   return lerp(hn, hr, r);
 }
@@ -438,8 +573,9 @@ export function heightAt(x, z) {
   let h = g;
   const s = waterSDF(x, z);
   if (s < 25) {
-    const wn = 3 + 2 + 1.6 * Math.max(0, g - L.GROUND);
-    if (s < wn + 1) h = bankProfile(x, z, s, g, revetAt(x, z));
+    const b = beachAt(x, z);
+    const wn = Math.max(3 + 2 + 1.6 * Math.max(0, g - L.GROUND), b > 0 ? 11 : 0);
+    if (s < wn + 1) h = bankProfile(x, z, s, g, revetAt(x, z), b);
   }
   const far = farLand(x, z);
   return far > 0 ? h + far : h;

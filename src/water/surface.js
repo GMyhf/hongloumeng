@@ -15,6 +15,18 @@ import { NOISE_GLSL } from '../core/glsl.js';
 import { hashString } from '../core/rng.js';
 import { SKY } from '../core/sky.js';
 import { PlanarReflection, ALL_WATER } from './reflection.js';
+import { RIFFLES } from '../world/heightfield.js';
+
+/** 石矶白沫的 uniform（heightfield.RIFFLES，最多 6 处；小水池不用） */
+function riffleUniforms(list) {
+  const A = [], B = [];
+  for (let i = 0; i < 6; i++) {
+    const r = list[i];
+    A.push(r ? new THREE.Vector4(r.x, r.z, r.tx, r.tz) : new THREE.Vector4());
+    B.push(r ? new THREE.Vector4(r.width / 2, r.len, 1, 0) : new THREE.Vector4());
+  }
+  return { uRif: { value: A }, uRifW: { value: B }, uRifN: { value: Math.min(6, list.length) } };
+}
 
 // ------------------------------------------------------------------ 公共 GLSL
 export const WATER_COMMON_GLSL = /* glsl */`
@@ -77,9 +89,34 @@ uniform vec3 uSunIrrW;     // r6：太阳辐照（= SKY.uSunIrr）
 uniform float uBodyUnshadow; // r6：水体散射里不受投影遮挡的份额
 
 uniform sampler2D tLotus; uniform vec4 uLotusB;
+// 石矶（terrain-water r1）：每处 (x, z, 流向 tx, tz) 与 (半宽, 长, 强度, 0)；第十七回"清溜泻于石隙之下""清溪泻雪"
+uniform vec4 uRif[6]; uniform vec4 uRifW[6]; uniform int uRifN;
+// 返回 (翻花区权重, 白沫)
+vec2 wRiffle(vec2 xz, float depth, float t){
+  float zone = 0.0, foam = 0.0;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uRifN) break;
+    vec2 d = xz - uRif[i].xy;
+    vec2 tn = uRif[i].zw;
+    float a = dot(d, tn), c = dot(d, vec2(-tn.y, tn.x));
+    float hw = uRifW[i].x, len = uRifW[i].y, k = uRifW[i].z;
+    if (a < -len * 1.2 || a > len * 3.5 || abs(c) > hw + 1.0) continue;
+    float lat = 1.0 - smoothstep(hw - 1.2, hw + 0.2, abs(c));
+    float z0 = smoothstep(-len * 0.9, -len * 0.2, a) * (1.0 - smoothstep(len * 0.8, len * 3.4, a)) * lat;
+    zone = max(zone, z0 * k);
+    // 泻雪：石隙下游顺水拉长的白沫条带（长条 × 细碎泡沫纹理），随水流向下游移动；石脚最浅处一圈碎白
+    float ft = cgVnoise2(vec2(c * 9.0, (a - t * 1.2) * 2.2)) * 0.6 + cgVnoise2(vec2(c * 21.0 + 5.0, (a - t * 1.5) * 6.0)) * 0.4;
+    float st = cgVnoise2(vec2(c * 2.2, (a - t * 0.9) * 0.35));
+    float down = smoothstep(-0.2 * len, 0.3 * len, a) * (1.0 - smoothstep(0.4 * len, 2.4 * len, a + 0.8 * len * (cgVnoise2(vec2(c * 0.7, 3.1)) - 0.5)));
+    float f = smoothstep(0.56, 0.82, st * 0.55 + ft * 0.45) * down * lat;
+    float crest = (1.0 - smoothstep(0.02, 0.12, depth)) * (1.0 - smoothstep(0.0, 0.7 * len, abs(a))) * lat * smoothstep(0.45, 0.7, ft);
+    foam = max(foam, max(f * 0.7, crest * 0.85) * k);
+  }
+  return vec2(zone, clamp(foam, 0.0, 1.0));
+}
 
 vec3 wSkyT; vec3 wN; float wVar; vec3 wRefl; float wReflW; vec3 wTbed; float wRough;
-float wLeaf; vec3 wLeafCol; vec3 wLeafN;
+float wLeaf; vec3 wLeafCol; vec3 wLeafN; float wFoam;
 
 // 浮叶（荷叶贴水）：在荷花遮罩内按 0.8 m 胞格散布圆叶，3×3 邻域取最上层的一片。
 // pxw = 像素在水面上的尺寸（米）：叶缘按它抗锯齿；远到一片叶不足一像素时退化为平均覆盖率。
@@ -98,10 +135,11 @@ void wLotus(vec2 xz, float pxw){
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 c = gi + vec2(float(i), float(j));
     float pres = cgHash12(c + 31.7);
-    if (pres > m * 1.25) continue;
+    // 暮春（terrain-water r1）："荷钱"——贴水的小圆叶，疏落（胞格只有约一半有叶），叶径 0.2–0.5 m
+    if (pres > m * 0.8) continue;
     vec2 h = cgHash22(c);
-    vec2 ctr = (c + 0.15 + 0.7 * h) * C;
-    float r = mix(0.24, 0.48, cgHash12(c + 7.3)) * mix(0.7, 1.0, m);
+    vec2 ctr = (c + 0.2 + 0.6 * h) * C;
+    float r = mix(0.10, 0.25, cgHash12(c + 7.3)) * mix(0.75, 1.0, m);
     vec2 d = xz - ctr;
     float rr = length(d);
     if (rr > r * 1.1 + pxw) continue;
@@ -116,7 +154,7 @@ void wLotus(vec2 xz, float pxw){
   // 远处：叶片小于像素时改用期望覆盖率（遮罩 × 0.88），避免稀疏闪烁的斑点
   float far = smoothstep(0.06, 0.3, pxw);
   // r5：远处覆盖率的边缘按 1–3 m 的噪声打碎（远看是一丛丛荷叶，不是边缘光滑的贴片）
-  float covFar = smoothstep(0.05, 0.5, m + 0.26 * (cgVnoise2(xz * 0.3 + 4.1) - 0.5) * (1.0 - smoothstep(0.6, 2.0, pxw)) + 0.18 * (cgVnoise2(xz * 0.08 + 1.3) - 0.5)) * (0.7 + 0.2 * cgVnoise2(xz * 0.21 + 3.7));
+  float covFar = smoothstep(0.05, 0.5, m + 0.26 * (cgVnoise2(xz * 0.3 + 4.1) - 0.5) * (1.0 - smoothstep(0.6, 2.0, pxw)) + 0.18 * (cgVnoise2(xz * 0.08 + 1.3) - 0.5)) * (0.7 + 0.2 * cgVnoise2(xz * 0.21 + 3.7)) * 0.32;
   if (best < 0.0) { bestR = 0.5; bestS = cgHash12(floor(xz * 0.7)); bestEdge = 0.0; }
   wLeaf = mix(bestEdge, covFar, far);
   if (wLeaf <= 0.0) return;
@@ -124,7 +162,9 @@ void wLotus(vec2 xz, float pxw){
   float nv = 19.0;
   float vein = 1.0 - smoothstep(0.0, 0.09 + 0.05 * bestR, abs(fract(an / 6.2832 * nv + bestS) - 0.5) * 2.0 * (0.6 + bestR));
   vein *= smoothstep(0.06, 0.25, bestR) * (1.0 - far);
-  vec3 base = mix(vec3(0.028, 0.072, 0.022), vec3(0.050, 0.105, 0.030), bestS);
+  vec3 base = mix(vec3(0.034, 0.080, 0.022), vec3(0.062, 0.115, 0.030), bestS);
+  // 新叶：少数带紫褐（初出水的荷钱），多数嫩绿
+  base = mix(base, vec3(0.070, 0.060, 0.030), step(0.78, fract(bestS * 3.71)) * 0.6);
   base *= 0.85 + 0.3 * cgVnoise2(xz * 3.0 + bestS * 17.0);
   base = mix(base, vec3(0.11, 0.13, 0.06), (1.0 - smoothstep(0.03, 0.12, bestR)) * 0.8);
   base = mix(base, base * 1.3, vein * 0.5);
@@ -177,7 +217,10 @@ const SURF_COLOR = /* glsl */`
   float gust = smoothstep(uCalm - 0.1, uCalm + 0.16, slick);
   // 近岸、浅水处受遮蔽（岸树挡风），开阔水面波纹更多
   float shelter = mix(0.35, 1.0, smoothstep(0.0, 1.6, depthSoft));
+  vec2 rif = wRiffle(P.xz, depth, uTime);
+  wFoam = rif.y;
   vec4 amp = uWaveAmp * shelter * (1.0 - 0.75 * smoothstep(0.1, 0.6, lotusCalm));
+  amp *= 1.0 + vec4(0.3, 0.6, 1.2, 1.6) * rif.x;   // 石矶下游翻花：细碎浪
   amp.xy *= mix(0.2, 1.0, gust);
   amp.zw *= mix(0.06, 1.25, gust);
   amp.x *= mix(1.0, 1.5, smoothstep(1.5, 2.2, depthSoft));
@@ -269,6 +312,12 @@ const SURF_COLOR = /* glsl */`
     wReflW *= 1.0 - wLeaf;
     wRough = mix(wRough, 0.62, wLeaf);
   }
+  if (rif.y > 0.0) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.63, 0.62), rif.y);
+    diffuseColor.a = mix(diffuseColor.a, 1.0, rif.y);
+    wReflW *= 1.0 - rif.y;
+    wRough = mix(wRough, 0.45, rif.y);
+  }
 `;
 
 // r6：水体散射光不全被投影挡住（director r6 §8 镜头 5：台基投在水面上的影子成了边缘锐利的纯黑块）。
@@ -276,7 +325,7 @@ const SURF_COLOR = /* glsl */`
 // 把体散射的一部分（uBodyUnshadow）改成不受阴影的自发光项，受光处亮度不变（荷叶等浮叶仍全受阴影）
 const SURF_EMISSIVE = /* glsl */`
 {
-  float kU = uBodyUnshadow * (1.0 - wLeaf);
+  float kU = uBodyUnshadow * (1.0 - max(wLeaf, wFoam));
   totalEmissiveRadiance += diffuseColor.rgb * uSunIrrW * max(dot(wN, uSunDir), 0.0) * RECIPROCAL_PI * kU;
   diffuseColor.rgb *= 1.0 - kU;
 }
@@ -287,8 +336,8 @@ const INJECT_REFL = /* glsl */`
 #if defined( RE_IndirectSpecular )
   // IBL 是可见天空的 SKY.uEnvScale 倍：镜面需要可见亮度的天空
   // r5：浮叶的天空镜面减半（远看浮叶层不再是一张发白的浅绿薄膜）
-  radiance = mix(radiance * mix(uEnvBoost * wSkyT, vec3(0.5), wLeaf), wRefl, wReflW);
-  radiance *= mix(uReflGain, 1.0, wLeaf);
+  radiance = mix(radiance * mix(uEnvBoost * wSkyT, vec3(0.5), max(wLeaf, wFoam)), wRefl, wReflW);
+  radiance *= mix(uReflGain, 1.0, max(wLeaf, wFoam));
 #endif
 `;
 const FOG_PREMUL = /* glsl */`
@@ -414,6 +463,7 @@ function baseUniforms({ level, poolDepth = 0, maps = null, ocean, reflection = n
     uScatter: { value: new THREE.Vector3(...WATER_LOOK.scatter) },
     uScatter2: { value: new THREE.Vector3(...WATER_LOOK.scatter2) },
     tLotus: { value: lotus ? lotus.tex : dummy }, uLotusB: { value: new THREE.Vector4(...(lotus ? lotus.bounds : [1e6, 1e6, 1e6 + 1, 1e6 + 1])) },
+    ...riffleUniforms(poolDepth > 0 ? [] : RIFFLES),
   };
   return { common, uniforms };
 }

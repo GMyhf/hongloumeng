@@ -1,7 +1,8 @@
 植被 API（第 1 轮，稳定）
 
 src/modules/vegetation.js        build(engine) / test(engine)
-src/vegetation/library.js        buildLibrary(sys, engine) -> { pine[], baipi[], bai[], willow[], huai[], elm[], ginkgo[], wutong[], peach[], bamboo[], shrub[], thicket[] }
+src/vegetation/library.js        buildLibrary(sys, engine) -> { pine[], baipi[], bai[], willow[], huai[], elm[], ginkgo[], wutong[], peach[], bamboo[], shrub[], thicket[],
+                                   apricot[], plum[], crabapple[], pear[], osmanthus[], magnolia[], banana[] }（大观园第 1 轮新增）
 src/vegetation/instances.js      VegSystem：addVariant(def)、add(variant, x, y, z, yaw, scale, {tint, width, up | tilt})、finalize()、update(camera)
                                  （每个变体 4 级几何 LOD + billboard；按当前镜头投影像素高度分级，逐实例剔除，阴影体扩展）
 src/vegetation/trees.js          buildTree(species, seed)：huai | elm | ginkgo | wutong | peach | baipi | shrub | thicket
@@ -9,14 +10,20 @@ src/vegetation/pine.js           buildPine(seed, 'old' | 'tiered' | 'leaning')�
 src/vegetation/juniper.js        buildJuniper(seed, style)：侧柏 / 桧柏（kuai, kuaiOld, kuaiYoung, cebai, cebaiOld）
 src/vegetation/willow.js         buildWillow(seed)：垂柳（局部 +X 为倾斜方向，scatter 让它朝向水面）
 src/vegetation/bamboo.js         buildBamboo(seed)：竹丛
-src/vegetation/atlas.js          coniferAtlas()、leafAtlas()、willowAtlas()（canvas 绘制、保覆盖率 mip）
+src/vegetation/banana.js         buildBanana(seed)：芭蕉（假茎丛生、撕裂大叶、新叶卷筒）
+                                 trees.js 另有 apricot 杏 | plum 梅 | crabapple 西府海棠 | pear 梨 | osmanthus 桂花 | magnolia 玉兰
+src/vegetation/atlas.js          coniferAtlas()、leafAtlas()、willowAtlas()、bloomAtlas()（花木；canvas 绘制、保覆盖率 mip）
 src/materials/foliage.js         foliageMaterials(species, atlas)、barkMaterial(species)、billboardMaterial(species, atlas)、windDepthMaterial、WIND
 
 读取（均可选）：
-  engine.slots.specimen_tree = [{ pos:[x,y,z], species|tag: 'pine'|'cypress'|'juniper'|'locust'|'huai'|'willow'|'peach'|'ginkgo'|'wutong'|'baipi'|'elm'|'bamboo'|'shrub', size: 树高 m }]
+  engine.slots.specimen_tree = [{ pos:[x,y,z], species|tag: 'pine'|'baipi'|'bai'|'willow'|'huai'|'elm'|'wutong'|'peach'|'apricot'|'plum'|'crabapple'|'pear'|'banana'|'osmanthus'|'magnolia'|'bamboo'|'shrub'
+                                   （及别名 cypress/juniper/locust/ginkgo/jujube 与中文名，见 scatter.js ALIAS）, size: 树高 m（≥ 3 视为高度；banana/shrub ≥ 1.2 即视为高度） }]
     （也接受 engine.slots.tree，或任意 slots 数组中 tag === 'specimen_tree' 的挂点；挂点树不查占地，按给定 y 种植）
   engine.footprints：树冠离建筑占地 ≥ 0.6×冠幅；'trail' 只要求树干离路 ≥ 1 m
   engine.registry.terrain.shores：沿岸线种垂柳
   heightfield：heightAt / waterSDF / hillsAt / padSD / gardenSD / farLand / PADS
 输出：engine.registry.vegetation = VegSystem（variants[].inst = 已放置实例）
 调试 URL 参数：vegLod=n（强制 LOD，4 = billboard）、vegDensity=x、vegTris=n、vegNoShadow=1、vegNoCards=1、vegNoAtmo=1、vegFar=k（园外树带半径倍数）
+
+雪景开关：engine.registry.plumBloom = true（或 URL ?plumBloom=1），在 vegetation 构建前设置 → 梅（plum）画成满枝红梅、无叶。
+镜头保护（第 1 轮）：除低机位视线走廊外，机位 < 150 m 的俯视镜头前景（0.6 × 视距内）中间约 45% 画幅不种随机树；挂点树不受影响。

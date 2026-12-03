@@ -1,5 +1,8 @@
 // 水生植物：荷叶（浮叶 + 立叶）、荷花（盛开 + 花苞）、芦苇、菖蒲。全部实例化。
-// 时令：yuanmingyuan 为初夏。大观园基调是暮春（荷叶初出水、无花）——第 1 轮 terrain-water 代理按时令调整。
+// 时令（第 1 轮 terrain-water）：大观园基调是暮春（约农历三月）——荷叶初出水，多是贴水的小圆叶（"荷钱"），
+// 出水的立叶少而小，没有花、没有花苞；芦苇是青绿的新苇（1–1.8 m，未抽穗）。
+// 依据：ART_BIBLE"荷叶初展（暮春荷叶小而疏，无花）""芦苇青绿"；第四十九回芦雪庵"四面都是芦苇掩覆"（芦雪庵河滩上也长苇）；
+// 第十七回"荇叶渚"、第三十八回藕香榭"池中荷叶"。
 // 移植自 yuanmingyuan 的 src/water/plants.js。
 //
 //   buildAquaticPlants(engine, { depthAt, sdf, level }) → { group, cullByFootprints(), stats, update(t) }
@@ -9,14 +12,17 @@ import { proceduralMaterial } from '../core/materials.js';
 import { noiseA, noiseC, smoothstep, clamp } from '../core/noise.js';
 import { SHOTS } from '../world/shots.js';
 import * as L from '../world/layout.js';
+import { beachAt } from '../world/heightfield.js';
 
 // ------------------------------------------------------------------ 荷花分布（成片的区域）
 // [x, z, 半径, 强度]：大池（藕香榭四周"藕香"）、凹晶池、滴翠池
 export const LOTUS_PATCHES = [
-  [-116, 18, 16, 1], [-64, 40, 13, 0.85], [-104, -16, 10, 0.8],
-  [-14, -108, 9, 0.75],
-  [62, 34, 7, 0.6],
+  [-116, 20, 13, 0.85], [-66, 38, 11, 0.75], [-104, -18, 9, 0.65], [-50, 4, 6, 0.5],
+  [-12, -106, 8, 0.7],
+  [62, 34, 6, 0.55],
 ];
+/** 暮春：出水立叶的比例与大小（初夏为 1） */
+const SPRING = { raised: 0.16, raisedSize: 0.62, raisedH: 0.45, flowers: 0 };
 
 // r5：荷叶团块边缘自然化——每片按自身角度拉长（1.0–1.6 倍）、更大的域扭曲（外缘分出小团）、
 // 团内有几处露水的空隙、边缘一圈逐渐稀疏，不再是一块圆形贴片
@@ -317,8 +323,8 @@ function bladeMaterial(kind) {
     `,
     head: `varying vec2 vBl;`,
     color: reed ? `
-      // 芦苇：初夏青绿，叶基偏暗、叶尖偏黄绿；少量枯黄老叶
-      vec3 c = mix(vec3(0.030, 0.055, 0.020), vec3(0.075, 0.105, 0.035), smoothstep(0.0, 1.0, vBl.x));
+      // 芦苇：暮春新苇青绿，叶基偏暗、叶尖偏嫩黄绿；少量去年的枯黄残秆
+      vec3 c = mix(vec3(0.032, 0.060, 0.020), vec3(0.085, 0.120, 0.035), smoothstep(0.0, 1.0, vBl.x));
       c *= 0.8 + 0.4 * fract(vBl.y * 13.7);
       c = mix(c, vec3(0.20, 0.16, 0.07), step(0.93, vBl.y) * smoothstep(0.3, 0.9, vBl.x));
       c = mix(c, vec3(0.045, 0.055, 0.03), 1.0 - smoothstep(0.0, 0.12, vBl.x));   // 近水面的叶鞘
@@ -368,14 +374,14 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
       if (w <= 0.05) continue;
       const inner = smoothstep(0.3, 0.9, w);
       // 立叶：片区中心密，边缘只有零星几片
-      const keep = (0.12 + 0.55 * inner) * smoothstep(0.05, 0.4, w) * lod(px, pz);
+      const keep = (0.12 + 0.55 * inner) * smoothstep(0.05, 0.4, w) * lod(px, pz) * SPRING.raised;
       if (rng() < keep) {
-        const s = 0.26 + 0.14 * rng() + 0.06 * inner;
-        const h = 0.2 + (0.35 + 0.75 * inner) * rng();
+        const s = (0.26 + 0.14 * rng() + 0.06 * inner) * SPRING.raisedSize;
+        const h = (0.2 + (0.35 + 0.75 * inner) * rng()) * SPRING.raisedH;
         leafRaised.push({ x: px, z: pz, s, h, yaw: rng() * Math.PI * 2, tiltX: (rng() - 0.5) * 0.8, tiltZ: (rng() - 0.5) * 0.8, lean: [(rng() - 0.5) * 0.3, (rng() - 0.5) * 0.3] });
       }
       // 初夏：花苞多于盛开的花；只在片区内部
-      if (inner > 0.2 && rng() < 0.035 * inner * lod(px, pz)) {
+      if (inner > 0.2 && rng() < 0.035 * inner * lod(px, pz) * SPRING.flowers) {
         const h = 0.6 + 0.8 * rng();
         (rng() < 0.42 ? flowers : buds).push({ x: px + (rng() - 0.5) * 0.4, z: pz + (rng() - 0.5) * 0.4, h, s: 1.2 + 0.45 * rng(), yaw: rng() * Math.PI * 2, tilt: [(rng() - 0.5) * 0.35, (rng() - 0.5) * 0.35] });
       }
@@ -389,6 +395,7 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
   // 芦雪庵"四面芦苇"：其周围 45 m 内芦苇满布，别处成段
   const LX = L.SITES.luxue.center;
   const thin5 = () => 1;
+  const beach = (x, z) => beachAt(x, z);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const a = scan.sdf[j * (nx + 1) + i];
     if (a > 10 || a < -14) continue;
@@ -396,15 +403,18 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
     for (let zz = 0; zz < cell; zz += rs) for (let xx = 0; xx < cell; xx += rs) {
       const px = bx + xx + rng() * rs, pz = bz + zz + rng() * rs;
       const d = depthAt(px, pz);
-      if (d < -0.15 || d > 0.8) continue;
+      const bw = beach(px, pz);
+      // 芦雪庵河滩：苇丛从浅水一直长上滩面（高出水面 0.6 m 以内）
+      if (d < -0.15 - 0.5 * bw || d > 0.8) continue;
       const lw = lotusWeight(px, pz);
       // 芦苇：长条状的苇丛；芦雪庵一带最密，院落前的水面少
-      const core = Math.hypot(px - LX[0], pz - LX[1]) < 45 ? 2.2 : 0.55;
+      const core = 0.55 + 2.6 * bw + (Math.hypot(px - LX[0], pz - LX[1]) < 45 ? 0.8 : 0);
       const reedMask = smoothstep(0.45, 0.68, noiseC.fbm2(px / 45, pz / 45, 3) * 0.5 + 0.5) * core;
       const calMask = smoothstep(0.55, 0.75, noiseA.fbm2(px / 23 + 40, pz / 23, 3) * 0.5 + 0.5);
       const u = rng() / lod(px, pz);
-      if (u < reedMask * smoothstep(-0.15, 0.25, d) * (1 - lw) * thin5(px, pz)) {
-        reeds.push({ x: px, z: pz, s: 0.75 + 0.5 * rng() * (0.6 + 0.4 * reedMask), yaw: rng() * Math.PI * 2 });
+      const reedBase = bw > 0.3 ? Math.max(smoothstep(-0.65, -0.2, d), 0.6) : smoothstep(-0.15, 0.25, d);
+      if (u < Math.min(1, reedMask + 0.5 * bw) * reedBase * (1 - lw) * thin5(px, pz)) {
+        reeds.push({ x: px, z: pz, y: Math.max(level, level - d) - 0.1, s: 0.75 + 0.5 * rng() * (0.6 + 0.4 * reedMask), yaw: rng() * Math.PI * 2 });
       } else if (u < calMask * 0.55 * (1 - smoothstep(0.25, 0.5, d))) {
         calamus.push({ x: px, z: pz, s: 0.7 + 0.5 * rng(), yaw: rng() * Math.PI * 2 });
       }
@@ -460,16 +470,17 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
   const reedMat = bladeMaterial('reed'), calMat = bladeMaterial('calamus');
   const R1 = engine.rng('aquaticClumps'), brng = () => R1.next();
   for (let v3 = 0; v3 < 3; v3++) {
-    const gR = bladeClumpGeometry(brng, { n: detail ? 20 : 15, stalks: detail ? 6 : 4, hMin: 1.4, hMax: 2.6 + 0.3 * v3, width: 0.024, spread: 0.45, lean: 0.4, segs: 4 });
+    // 暮春新苇：1.0–1.9 m，未抽穗（stalks 为挺直的新茎）
+    const gR = bladeClumpGeometry(brng, { n: detail ? 20 : 15, stalks: detail ? 4 : 3, hMin: 0.95, hMax: 1.6 + 0.2 * v3, width: 0.022, spread: 0.45, lean: 0.36, segs: 4 });
     const reedFn = (it) => {
       e.set(0, it.yaw, 0); qt.setFromEuler(e);
-      m4.compose(v.set(it.x, level - 0.1, it.z), qt, sc.set(it.s, it.s * (0.85 + 0.3 * ((it.x * 7.1 + it.z) % 1 + 1) % 1), it.s));
+      m4.compose(v.set(it.x, it.y ?? level - 0.1, it.z), qt, sc.set(it.s, it.s * (0.85 + 0.3 * ((it.x * 7.1 + it.z) % 1 + 1) % 1), it.s));
     };
     const rv = reeds.filter((_, k) => k % 3 === v3);
     meshes.push(inst(gR, reedMat, rv.filter((it) => !isFar(it)), reedFn, 'reed' + v3));
     // 远处苇丛：叶片减半、两段（独立随机流，不打乱近处丛形）
     const RF = engine.rng('aquaticClumpsFar' + v3);
-    const gRF = bladeClumpGeometry(() => RF.next(), { n: 9, stalks: 2, hMin: 1.4, hMax: 2.6 + 0.3 * v3, width: 0.034, spread: 0.45, lean: 0.4, segs: 2 });
+    const gRF = bladeClumpGeometry(() => RF.next(), { n: 9, stalks: 2, hMin: 0.95, hMax: 1.6 + 0.2 * v3, width: 0.032, spread: 0.45, lean: 0.36, segs: 2 });
     meshes.push(inst(gRF, reedMat, rv.filter(isFar), reedFn, 'reedFar' + v3));
     const gC = bladeClumpGeometry(brng, { n: detail ? 16 : 11, hMin: 0.55, hMax: 1.0, width: 0.03, spread: 0.18, lean: 0.25, segs: detail ? 4 : 3, fan: true });
     meshes.push(inst(gC, calMat, calamus.filter((_, k) => k % 3 === v3), (it) => {
