@@ -17,6 +17,8 @@ import * as ARCH from '../../arch-cn/index.js';
 import { box } from '../../arch-cn/geom.js';
 import { heightAt } from '../../world/heightfield.js';
 import { buildBrook } from './brook.js';
+import * as L from '../../world/layout.js';
+import { linkGate } from '../gate/link.js';
 
 /** 点到折线距离（局部坐标） */
 function distPoly(x, z, pts) {
@@ -40,7 +42,9 @@ export async function buildXiaoxiang(engine, S) {
   const main = S.hall(0, MZ, 'S', {
     bays: [3.3, 2.9], depth: 6.0, columnHeight: 3.0, porch: 1.1,
     roof: 'juanpeng_yingshan', tiles: 'grey', painting: 'suzhi', columnColor: 'green', lattice: 'green',
-    doors: { front: 'mixed', back: 'windows', sides: 'wall' }, plaque: 'outer',
+    // 第 2 轮（sites）：一明两暗——明间槅扇门、两次间槛窗（arch 逐间 doors）；窗糊霞影纱（第四十回"软烟罗"银红，arch gauze 'rose'）
+    gauze: 'rose',
+    doors: { front: ['windows', 'doors', 'windows'], back: 'windows', sides: 'wall' }, plaque: 'outer',
     platform: { height: 0.45, material: 'bluestone', steps: 'front' },
   }, { slots: true, text: '有凤来仪', name: '有凤来仪' });
   const mHW = main.userData.footprint?.hw ?? 5.6, mHD = main.userData.footprint?.hd ?? 4;
@@ -62,6 +66,7 @@ export async function buildXiaoxiang(engine, S) {
   S.wall([[mHW + 0.2, ZP], [HW, ZP]], 'white', { height: 2.9 });
   // 院门：垂花门
   S.gate(0, ZF, 'S', { type: 'chuihua', width: 3.0, depth: 2.4, height: 2.9, tiles: 'grey' });
+  linkGate(engine, S, [0, ZF + 1.4]);   // 第 2 轮：院门外甬路接园路端点
 
   // ------------------------------------------------------------ 入门便是曲折游廊（沿西侧折向正房西山）
   const corPts = [[-2.4, ZF - 1.4], [-7.5, ZF - 1.4], [-7.5, 12.5], [-12.5, 8.5], [-12.5, zFront - 1.6], [-mHW - 0.1, zFront - 1.6]];
@@ -83,17 +88,17 @@ export async function buildXiaoxiang(engine, S) {
   S.court(-14.5, -15.2, -7.5, -12.6, 'path', { fp: true });
 
   // ------------------------------------------------------------ 后院：两间小小退步
-  S.hall(-11, -16.3, 'S', {
-    bays: [2.9], depth: 3.8, columnHeight: 2.6, porch: 0, roof: 'juanpeng_yingshan', painting: 'plain', columnColor: 'green', lattice: 'green',
-    doors: { front: 'mixed', back: 'wall', sides: 'wall' }, platform: { height: 0.3, material: 'bluestone', steps: 'front' },
-  });
-  S.hall(-14.6, -16.3, 'S', {
-    bays: [2.6], depth: 3.8, columnHeight: 2.6, porch: 0, roof: 'juanpeng_yingshan', painting: 'plain', columnColor: 'green', lattice: 'green',
-    doors: { front: 'windows', back: 'wall', sides: 'wall' }, platform: { height: 0.3, material: 'bluestone', steps: 'none' },
-  });
+  // 第 2 轮（sites）：arch 支持偶数开间（bays 偶数 + bayWidth）后，改为一座两开间小屋（第 1 轮是两座单间并排）
+  S.hall(-12.8, -16.3, 'S', {
+    bays: 2, bayWidth: 2.75, depth: 3.8, columnHeight: 2.6, porch: 0, roof: 'juanpeng_yingshan', painting: 'plain', columnColor: 'green', lattice: 'green', gauze: 'rose',
+    doors: { front: ['doors', 'windows'], back: 'wall', sides: 'wall' }, platform: { height: 0.3, material: 'bluestone', steps: 'front' },
+  }, { name: '潇湘馆退步' });
 
   // ------------------------------------------------------------ 引泉小石沟
-  const brookCtrl = [
+  // 第 2 轮（sites）：沟的中线登记在 layout.DITCHES '潇湘馆引泉'（terrain-water 的浅沟接口，地形沿线下挖 0.2 m），
+  // 这里直接读那一项作控制点（同一条 centripetal Catmull-Rom 曲线），沟底、水面落进挖出的浅沟，不再架在地面上。
+  const DIT = (L.DITCHES || []).find((d) => d.name === '潇湘馆引泉' && d.site === 'xiaoxiang');
+  const brookCtrl = DIT ? DIT.pts.map(([x, z]) => [x, z]) : [
     [13.2, ZB - 1.8], [13, ZB + 0.2], [12.4, -15], [12.8, -12], [11.8, ZP], [9.6, -7.2], [mHW + 1.3, -5.4],
     [mHW + 1.1, zFront - 0.6], [4.2, zFront + 1.4], [0.4, zFront + 2.3], [-3.6, zFront + 2.6], [-6.2, 5.6],
     [-5.2, 8.8], [-1.5, 10.6], [3.4, 11.2], [7.8, 10.2], [11.6, 11.4], [12.6, 14.8], [14.4, 16.4],
@@ -130,7 +135,7 @@ export async function buildXiaoxiang(engine, S) {
   // ------------------------------------------------------------ 后院：大株梨花兼着芭蕉
   S.tree(2.2, -14.6, 'pear', 9.5);
   S.tree(-4.6, -13.2, 'pear', 7.5);
-  for (const [x, z, h] of [[6.4, -11.4, 3.6], [7.6, -13.4, 3.2], [-1.6, -17.0, 3.8], [5.4, -17.2, 3.4], [-7.2, -11.2, 3.0], [16.8, -14.0, 3.5]]) S.tree(x, z, 'banana', h);
+  for (const [x, z, h] of [[6.4, -11.4, 3.4], [7.6, -13.4, 3.0], [-1.6, -17.0, 3.5], [5.4, -17.2, 3.2], [-7.2, -11.2, 2.8], [16.8, -14.0, 3.3]]) S.tree(x, z, 'banana', h);
 
   // ------------------------------------------------------------ 千百竿翠竹
   // 整个台地登记为 'court'：随机散布与墙根竹丛不进来，每个竹挂点只种一丛（不再被 vegetation 扩成 3–6 丛），
@@ -191,7 +196,7 @@ export async function buildXiaoxiang(engine, S) {
   }
   (engine.slots.vine ||= []);
   // 后墙泉眼两侧的藤萝（攀墙）、月洞门边
-  for (const [lx, lz, f] of [[10.6, ZB + 0.3, 'S'], [15.6, ZB + 0.3, 'S'], [-HW + 4.5, ZP - 0.3, 'N']]) {
+  for (const [lx, lz, f] of [[10.6, ZB + 0.25, 'S'], [15.6, ZB + 0.25, 'S'], [-HW + 4.5, ZP - 0.25, 'N']]) {   // 墙面外皮（粉墙厚 0.45）
     const [x, z] = S.w(lx, lz);
     engine.slots.vine.push({ pos: [x, S.y0, z], facing: S.head(f), size: [2.2, 2.6], tag: 'vine', host: 'wall' });
   }

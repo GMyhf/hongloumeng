@@ -5,7 +5,7 @@
 // 移植自 yuanmingyuan 的 src/terrain/masks.js（范围与土路参数按大观园尺度调整）。
 //  - 掩膜纹理数据（园区范围，约 1.5 m/像素）：R = 水体 SDF，G = 驳岸，B = 到土路的距离，A = 台地。
 import { waterGrid, waterSDF, revetAt, padSD, hillsAt, groundAt, gardenSD, revetTop, distPolyline } from '../world/heightfield.js';
-import { CUIZHANG, heightAt, SCARPS as HSCARPS } from '../world/heightfield.js';
+import { CUIZHANG, heightAt, SCARPS as HSCARPS, CROSSINGS, plateauSD } from '../world/heightfield.js';
 import * as L from '../world/layout.js';
 import { Simplex, smoothstep } from '../core/noise.js';
 import { marchingSquares, simplify, polyLength } from './contours.js';
@@ -122,6 +122,8 @@ function bridgeSpans() {
   }
   const h = L.SITES.hengwu;
   if (h) { const f = siteFront('hengwu', 3); spans.push([f, [f[0], f[1] + 26]]); }
+  // 第 2 轮：北溪桥（heightfield.CROSSINGS.beixi，桥由景区代理做）
+  for (const c of Object.values(CROSSINGS || {})) spans.push([c.a, c.b]);
   return spans;
 }
 
@@ -152,6 +154,8 @@ export function buildPaths() {
     } else if (w < 5) c += 1.5;
     const pd = padSD(x, z, 20);
     if (pd < 0) c = Infinity; else if (pd < 3) c += 3;
+    // 山顶平台（凸碧山庄台基与培土）：园路不上平台，蹬道由 longcui 自己做
+    if (plateauSD(x, z) < 2) c = Infinity;
     // 翠嶂石体：只能走曲径
     const lx = x - CZ[0], lz = z - CZ[1];
     if (Math.abs(lx) < E.hx + 2 && lz > E.zn - 3 && lz < E.zs + 2 && distPolyline(x, z, CUIZHANG.path).d > 1.2) c = Infinity;
@@ -226,8 +230,10 @@ export function buildPaths() {
     [F('nuanxiang'), F('hengwu', 3)],            // → 蘅芜苑（过板桥）
     [F('hengwu', 3), F('luxue')],                // → 芦雪庵（"穿芦度苇"）
     [F('luxue'), F('tubi')],                     // → 凸碧山庄（上山）
-    [F('tubi'), F('jiayin')],                    // → 嘉荫堂
+    // 第 2 轮：凸碧 → 嘉荫一段删去（与 longcui 沿山脊的"凸碧—嘉荫"蹬道重复）；嘉荫路口仍接栊翠庵
     [F('jiayin'), F('longcui')],                 // → 栊翠庵
+    // 第 2 轮：北溪桥（大池北岸 / 暖香坞 ↔ 主山南麓）
+    ...(CROSSINGS?.beixi ? [[F('nuanxiang'), CROSSINGS.beixi.a], [CROSSINGS.beixi.b, F('tubi')]] : []),
     [[qf[0], qf[1] - 14], F('paifang')],         // 沁芳亭桥北头 → 玉石牌坊
     [F('paifang'), F('qiushuang')],              // → 秋爽斋
     [F('paifang'), F('yihong')],                 // → 怡红院

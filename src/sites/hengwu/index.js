@@ -9,6 +9,7 @@
 import { crossing } from '../common.js';
 import { waterSDF } from '../../world/heightfield.js';
 import { zheDaiBridge } from './bridge.js';
+import { linkGate } from '../gate/link.js';
 
 const W = 46, D = 36;            // 院落外包
 const HW = W / 2, HD = D / 2;
@@ -30,6 +31,7 @@ export function buildHengwu(engine, S, out) {
   const gz = HD;
   S.hall(0, gz, 'S', { n: 3, bw: 3.4, depth: 5.6, roof: 'juanpeng_yingshan', tiles: 'grey', painting: 'suzhi', columnColor: 'green',
     doors: { front: 'gatemid', back: 'open', sides: 'wall' }, wallMat: 'brick', platform: { height: 0.6, material: 'bluestone', steps: 'both' } });
+  linkGate(engine, S, [0, gz + 4.2]);   // 第 2 轮：门屋外甬路接园路端点
 
   // ---------------------------------------------------------------- 一色水磨砖墙 + 清瓦花堵
   const gw = 6.2;  // 门屋两侧墙接点
@@ -79,7 +81,7 @@ export function buildHengwu(engine, S, out) {
 
   // ---------------------------------------------------------------- 异草：藤萝薜荔（vine 挂点）
   // 约定：pos = 附着面底边中点（y = 地坪/石脚），facing = 附着面朝向（罗盘角），size = [宽, 高]
-  const wallOff = 0.32;
+  const wallOff = 0.3;     // 青砖墙厚 0.55：挂点贴墙面外皮（不在墙中线）
   // 院墙内侧（廊后墙面只在廊柱之间露出，照样挂）与外侧
   const faceRun = (x0, z0, x1, z1, faceIn, faceOut, offIn, step, inside = true, outside = true) => {
     const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / step));
@@ -110,9 +112,12 @@ export function buildHengwu(engine, S, out) {
   // 柱上：正房前檐柱、游廊院内一侧柱（或绕柱）
   const bw = [3.6, 3.33, 3.06];
   const colX = [-(bw[0] / 2 + bw[1] + bw[2]), -(bw[0] / 2 + bw[1]), -bw[0] / 2, bw[0] / 2, bw[0] / 2 + bw[1], bw[0] / 2 + bw[1] + bw[2]];
-  for (const x of colX) if (R.chance(0.7)) vine(x, mFront + 0.25, 'S', 0.5, R.range(2.2, 3.4), 'column', S.top + 0.6);
+  // 柱：pos = 柱脚中心（台明 / 廊基面），size[0] = 柱径（flora 约定）；檐柱径 ≈ 柱高/10，游廊柱径 = 2·clamp(H/24)
+  for (const x of colX) if (R.chance(0.7)) vine(x, mFront, 'S', 0.36, R.range(2.2, 3.4), 'column', S.top + 0.6);
   for (const s of [-1, 1]) {
-    for (let z = mz + 3; z < cz - 2; z += 3.2 * 2) vine(s * (cx - 1.25), z, s > 0 ? 'W' : 'E', 0.45, R.range(1.8, 2.6), 'column', S.top + 0.3);
+    // 游廊纵段的柱位：buildCorridor 每段按 round(L/bay) 等分（S.corridor bay 3.2、宽 2.6 → 内侧柱列 cx − 1.3）
+    const L = cz - mz, nb = Math.max(1, Math.round(L / 3.2));
+    for (let k = 1; k < nb; k += 2) vine(s * (cx - 1.3), mz + (k * L) / nb, s > 0 ? 'W' : 'E', 0.22, R.range(1.8, 2.6), 'column', S.top + 0.3);
   }
 
   // ---------------------------------------------------------------- 异草：杜若蘅芜、紫芸青芷（herb 挂点）

@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import * as ARCH from '../../arch-cn/index.js';
 import * as L from '../../world/layout.js';
 import { box, extrudeXY, sweep } from '../../arch-cn/geom.js';
-import { atlasRect } from '../../materials/painted.js';
+import { pillow } from '../../arch-cn/beasts.js';
 import { heightAt } from '../../world/heightfield.js';
 import { shoreFrom, viewDistance } from '../common.js';
 
@@ -17,32 +17,56 @@ const PI = Math.PI;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /**
- * 兽面（券顶石雕）：局部 +z 朝外，原点在券顶石外皮中心。宽约 0.7 m。
- * 额、双目、隆鼻、张口衔环；口下一道吐水的石槽。
+ * 兽面（券顶石雕）：局部 +z 朝外，原点在券顶石外皮中心。宽约 0.72·s m。
+ * 第 2 轮（arch）：改用 arch-cn 的圆边挤出（pillow）——圆润的如意形兽面板、弯月眉棱、半球眼珠、蒜头鼻、
+ * 张口（上唇卷、下颚托）、口衔圆环、两侧卷鬃与短角，口下一道吐水的圆唇石槽（"兽面衔吐"）。
+ * 原来是一组方盒子，镜头 2 里读成积木。
  */
+const ell = (cx, cy, rx, ry, n = 14, a0 = 0, a1 = 2 * PI) => { const o = []; const full = Math.abs(a1 - a0 - 2 * PI) < 1e-6; const m = full ? n : n + 1; for (let k = 0; k < m; k++) { const a = a0 + (k / n) * (a1 - a0); o.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); } return o; };
 function beastFace(mb, s, det) {
-  box(mb, [-0.36 * s, -0.42 * s, 0], [0.36 * s, 0.34 * s, 0.1 * s], { aux: [0.2, 0.7, 0.4, 0] });
-  if (det < 0.45) return;
-  // 额（眉棱）与双角
-  box(mb, [-0.3 * s, 0.12 * s, 0.1 * s], [0.3 * s, 0.24 * s, 0.2 * s], { aux: [0.1, 0.9, 0.3, 0] });
+  const aux = [0.18, 0.85, 0.35, 0];
+  const S = (pts) => pts.map(([x, y]) => [x * s, y * s]);
+  const P = (pts, t, r, segs, zc, o = {}) => pillow(mb, S(pts), t * s, r * s, segs, { zc: zc * s, aux, ...o });
+  const lo = det < 0.45;
+  // 面板：上宽下收的如意形（额头两角圆鼓，下颌收成圆尖），浅浮雕底
+  const cp = [[0, 0.34], [0.2, 0.34], [0.32, 0.28], [0.36, 0.14], [0.34, -0.04], [0.28, -0.22], [0.17, -0.36], [0.06, -0.43], [0, -0.44]];
+  const plate = [...cp]; for (let i = cp.length - 2; i >= 1; i--) plate.push([-cp[i][0], cp[i][1]]);
+  P(plate, 0.05, 0.04, lo ? 1 : 2, 0.04);
+  if (lo) return;
   for (const sx of [-1, 1]) {
-    box(mb, [sx * 0.16 * s - 0.06 * s, 0.24 * s, 0.06 * s], [sx * 0.16 * s + 0.06 * s, 0.4 * s, 0.14 * s], { aux: [0.1, 0.9, 0.3, 0] });
-    // 目（凸出的眼珠）
-    box(mb, [sx * 0.15 * s - 0.07 * s, 0.0, 0.1 * s], [sx * 0.15 * s + 0.07 * s, 0.11 * s, 0.24 * s], { aux: [0.05, 1.0, 0.2, 0] });
-    // 腮（两侧卷毛）
-    box(mb, [sx * 0.3 * s - 0.06 * s, -0.3 * s, 0.08 * s], [sx * 0.3 * s + 0.06 * s, 0.06 * s, 0.17 * s], { aux: [0.2, 0.8, 0.3, 0] });
+    // 鬃：沿面板两侧向外甩出的火焰形卷鬃（水滴形，尖朝外下）
+    for (const [cx, cy, r, ang] of [[0.3, 0.24, 0.06, 0.6], [0.36, 0.08, 0.065, 0.15], [0.35, -0.1, 0.06, -0.3], [0.27, -0.27, 0.05, -0.75]]) {
+      // 圆头卷鬃：圆 + 圆钝的短尾（尾端再用两点收圆，法线全平滑，不出尖刺）
+      const drop = []; const a0 = ang + PI * 0.5, n = 9;
+      for (let k = 0; k <= n; k++) { const a = a0 + (k / n) * PI; drop.push([sx * (cx + Math.cos(a) * r), cy + Math.sin(a) * r]); }
+      const tx = cx + Math.cos(ang) * r * 1.65, ty = cy + Math.sin(ang) * r * 1.65, nx = -Math.sin(ang) * r * 0.35, ny = Math.cos(ang) * r * 0.35;
+      drop.push([sx * (tx - nx), ty - ny], [sx * (tx + Math.cos(ang) * r * 0.2), ty + Math.sin(ang) * r * 0.2], [sx * (tx + nx), ty + ny]);
+      P(drop, 0.03, 0.028, 2, 0.06, { sharp: -1 });
+    }
+    // 短角：自额角向上后弯
+    P([[sx * 0.1, 0.3], [sx * 0.2, 0.31], [sx * 0.25, 0.42], [sx * 0.2, 0.49], [sx * 0.15, 0.42]], 0.032, 0.028, 2, 0.06);
+    // 怒眉：内低外高的粗眉，外端上卷
+    P([[sx * 0.04, 0.12], [sx * 0.14, 0.17], [sx * 0.27, 0.23], [sx * 0.31, 0.29], [sx * 0.25, 0.3], [sx * 0.13, 0.23], [sx * 0.03, 0.17]], 0.035, 0.03, 2, 0.1);
+    // 眼：杏核形眼眶（低穹）+ 凸起的眼珠
+    P(ell(sx * 0.155, 0.075, 0.08, 0.048, 14), 0.03, 0.029, 2, 0.1);
+    P(ell(sx * 0.15, 0.075, 0.032, 0.032, 10), 0.03, 0.029, 2, 0.13);
   }
-  // 隆鼻
-  box(mb, [-0.09 * s, -0.12 * s, 0.1 * s], [0.09 * s, 0.06 * s, 0.32 * s], { aux: [0.05, 1.0, 0.2, 0] });
-  // 上下颚（张口，中间凹进）
-  box(mb, [-0.22 * s, -0.2 * s, 0.1 * s], [0.22 * s, -0.13 * s, 0.26 * s], { aux: [0.1, 0.9, 0.3, 0] });
-  box(mb, [-0.18 * s, -0.36 * s, 0.1 * s], [0.18 * s, -0.29 * s, 0.22 * s], { aux: [0.1, 0.9, 0.3, 0] });
-  // 衔环：口中垂下的石环（八段）
-  if (det >= 0.7) {
-    const pts = [];
-    const R = 0.12 * s;
-    for (let k = 0; k <= 10; k++) { const a = (k / 10) * 2 * PI; pts.push([Math.sin(a) * R, -0.34 * s - R - Math.cos(a) * R, 0.2 * s]); }
-    sweep(mb, pts, [[-0.025 * s, -0.025 * s], [0.025 * s, -0.025 * s], [0.025 * s, 0.025 * s], [-0.025 * s, 0.025 * s]], { up: [0, 0, 1], aux: [0.1, 0.9, 0.3, 0] });
+  // 鼻：宽扁的如意形鼻（两鼻翼外翻）
+  P([[-0.12, -0.05], [-0.07, 0.05], [0, 0.0], [0.07, 0.05], [0.12, -0.05], [0.08, -0.12], [0, -0.1], [-0.08, -0.12]], 0.045, 0.04, 3, 0.12);
+  // 张口：口内暗凹 + 上唇（两端下撇的弧带）+ 獠牙 + 下颚
+  P(ell(0, -0.24, 0.17, 0.065, 14), 0.015, 0.012, 1, 0.06, { aux: [0.9, 0.3, 0.6, 0] });
+  const lipU = [...ell(0, -0.27, 0.22, 0.1, 12, 0.15, PI - 0.15), ...ell(0, -0.27, 0.18, 0.065, 12, 0.15, PI - 0.15).reverse()];
+  P(lipU, 0.035, 0.03, 2, 0.1);
+  for (const sx of [-1, 1]) P([[sx * 0.07, -0.19], [sx * 0.12, -0.19], [sx * 0.1, -0.27]], 0.025, 0.012, 1, 0.1, { sharp: 0.9 });
+  const lipD = [...ell(0, -0.25, 0.18, 0.1, 12, PI + 0.3, 2 * PI - 0.3), ...ell(0, -0.25, 0.14, 0.065, 12, PI + 0.3, 2 * PI - 0.3).reverse()];
+  P(lipD, 0.035, 0.03, 2, 0.09);
+  // 衔环：口中垂下的圆截面石环（压在下颚前）
+  if (det >= 0.6) {
+    const pts = [], R = 0.12 * s, rr = 0.024 * s;
+    const nR = det >= 0.85 ? 18 : 12;
+    for (let k = 0; k <= nR; k++) { const a = (k / nR) * 2 * PI; pts.push([Math.sin(a) * R, -0.21 * s - R - Math.cos(a) * R, 0.17 * s]); }
+    const prof = []; for (let q = 0; q < 6; q++) { const a = (q / 6) * 2 * PI; prof.push([Math.cos(a) * rr, Math.sin(a) * rr]); }
+    sweep(mb, pts, prof, { up: [0, 0, 1], aux });
   }
 }
 
@@ -120,7 +144,9 @@ export function buildPavilionBridge(o) {
     st.pop();
   }
   // ---- 白石栏杆：坡道两侧 → 绕桥心方台外沿 → 另一坡道；桥头抱鼓石
-  const bo = { matKey: 'marble', detail: det, postSp: 1.55, lod };
+  // 第 2 轮（arch）：清式望柱栏板——寻杖、荷叶净瓶、华板起框、望柱头仰莲宝珠。原来 preview（detail 0.5）走
+  // balustrade 的中景简化版（整块栏板 + 方柱），镜头 2 里读成城垛；桥是镜头 2 的主体，近景一律用完整栏板（detail ≥ 0.86：平滑净瓶、华板双层起框）。
+  const bo = { matKey: 'marble', detail: lod === 'far' ? det : Math.max(det, 0.86), postSp: 1.55, lod };
   const zi = W / 2 - 0.15, zo = W2 / 2 - 0.15;
   for (const s of [-1, 1]) {
     for (const sx of [-1, 1]) {
@@ -139,28 +165,6 @@ export function buildPavilionBridge(o) {
   g.userData.footprint = { path: [[-hl - 2, 0], [hl + 2, 0]], width: W2 };
   g.userData.kind = 'bridge';
   return { group: g, deckY, H, P, W2 };
-}
-
-/** 六角亭的坐凳栏杆（buildPavilion 只留 +z 一个入口；桥亭要前后贯通 → 亭本身 seats:false，四条斜边在这里补） */
-function hexSeats(kit, size, yP, cc) {
-  const Rc = size / 2, r = 0.15;
-  const L = 2 * Rc * Math.sin(PI / 6), ap = Rc * Math.cos(PI / 6);
-  const P = kit.mb('painted');
-  const red = kit.mb(cc);
-  const sr = atlasRect('railing', 1, 2);
-  for (let k = 0; k < 6; k++) {
-    const ang = ((k + 1) * 2 * PI) / 6;
-    const c = Math.round(((ang % (2 * PI)) / PI) * 3) % 6; // 0 = +z 边，3 = -z 边
-    if (c === 0 || c === 3) continue;
-    const m = new THREE.Matrix4().makeRotationY(ang);
-    const ys = yP + 0.45;
-    P.push(); P.apply(m);
-    box(P, [-L / 2 + r, yP, ap - 0.03], [L / 2 - r, ys - 0.06, ap + 0.03], { uv: (fi) => (fi <= 1 ? sr : atlasRect('swatch', 'red', 4)) });
-    P.pop();
-    red.push(); red.apply(m);
-    box(red, [-L / 2 + r, ys - 0.06, ap - 0.2], [L / 2 - r, ys, ap + 0.08], { aux: [0.05, 0.6, 0, 0] });
-    red.pop();
-  }
 }
 
 /**
@@ -193,11 +197,8 @@ export function buildQinfang(engine, out) {
   out.stats.bridges++;
   // ---- 桥亭：六角攒尖，正面（匾）朝南迎来路；前后两边贯通
   const size = 4.8, colH = 3.0, yP = 0.15;
-  const pv = ARCH.buildPavilion({ shape: 'hex', size, columnHeight: colH, tiles: 'grey', painting: 'suzhi', columnColor: 'red', seats: false, platform: { height: yP, material: 'marble', steps: 0 }, finial: 'tile', rng: engine.rng('qinfangting'), detail: det, lod });
-  const sk = new ARCH.Kit('沁芳亭坐凳', {});
-  hexSeats(sk, size, yP, 'red');
-  const sg = sk.finalize();
-  pv.add(sg);
+  const pv = ARCH.buildPavilion({ shape: 'hex', size, columnHeight: colH, tiles: 'grey', painting: 'suzhi', columnColor: 'red', entrances: [0, 180], platform: { height: yP, material: 'marble', steps: 0 }, finial: 'tile', rng: engine.rng('qinfangting'), detail: det, lod });
+  // 第 2 轮（arch）：前后对穿入口用 buildPavilion 的 entrances（原来 seats:false 后在这里补四条斜边坐凳）
   // 局部 +z → 桥轴 -x（朝南）
   const rotP = ang - PI / 2;
   pv.position.set(mid[0], y + H + 0.02, mid[1]);

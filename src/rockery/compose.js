@@ -187,23 +187,37 @@ export function taihuGroup(batch, rng, x, z, o) {
   const fp = [];
   const H = o.height ?? 3;
   const v = o.variant ?? rng.int(0, 99);
-  const b = batch.box('taihuPeak', v);
+  // 第 2 轮（terrain-water）：o.set 指定主峰的变体组（'taihuGrand' = 玲珑大峰）；o.compScale 配石尺寸范围 [a,b]×H；
+  // o.subPeaks 另配几座小峰（0.4–0.65 H），"四面群绕各式石块"
+  const PS = o.set && batch.lib[o.set] ? o.set : 'taihuPeak';
+  const b = batch.box(PS, v);
   const k = H / b.max.y * rng.range(0.95, 1.05);
   const wx = (b.max.x - b.min.x) * k, wz = (b.max.z - b.min.z) * k;
   // 底面取占地范围内的最低地面，再下沉 4% 高度（几何体本身已多留 4%）
   let g = Infinity;
   for (const [dx, dz] of [[0, 0], [wx * 0.3, 0], [-wx * 0.3, 0], [0, wz * 0.3], [0, -wz * 0.3]]) g = Math.min(g, o.ground(x + dx, z + dz));
   const yaw = o.yaw ?? rng.range(0, Math.PI * 2);
-  batch.add('taihuPeak', v, [x, g - 0.02 * H, z], yaw, [k * rng.range(0.9, 1.1), k, k * rng.range(0.9, 1.1)]);
+  batch.add(PS, v, [x, g - 0.02 * H, z], yaw, [k * rng.range(0.9, 1.1), k, k * rng.range(0.9, 1.1)]);
   fp.push({ x, z, r: Math.max(wx, wz) * 0.5 });
+  const R0 = Math.max(wx, wz, H * 0.3);
+  for (let i = 0; i < (o.subPeaks ?? 0); i++) {
+    const a = (i / o.subPeaks) * Math.PI * 2 + rng.range(-0.6, 0.6), r = R0 * rng.range(0.75, 1.15);
+    const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+    const hs = H * rng.range(0.38, 0.62), vv = rng.int(0, 99), bb = batch.box('taihuPeak', vv), ks = hs / bb.max.y;
+    let gs = Infinity;
+    for (const [dx, dz] of [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) gs = Math.min(gs, o.ground(px + dx, pz + dz));
+    batch.add('taihuPeak', vv, [px, gs - 0.03 * hs, pz], rng.range(0, Math.PI * 2), [ks * rng.range(0.9, 1.15), ks, ks * rng.range(0.9, 1.15)], [rng.range(-0.08, 0.08), rng.range(-0.08, 0.08)]);
+    fp.push({ x: px, z: pz, r: (bb.max.x - bb.min.x) * ks * 0.5 });
+  }
   const nC = o.companions ?? rng.int(2, 4);
+  const [ca, cb] = o.compScale ?? [0.18, 0.38];
   for (let i = 0; i < nC; i++) {
-    const a = rng.range(0, Math.PI * 2), r = Math.max(wx, wz) * rng.range(0.45, 0.85);
+    const a = rng.range(0, Math.PI * 2), r = Math.max(wx, wz) * rng.range(0.45, 0.85) * (o.compScale ? 1.25 : 1);
     const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
     const set = o.lod ? 'taihuLumpLo' : 'taihuLump';
     const vv = rng.int(0, 99);
     const bb = batch.box(set, vv);
-    const sz = H * rng.range(0.18, 0.38);
+    const sz = H * rng.range(ca, cb);
     const kk = sz / Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z);
     batch.add(set, vv, [px, o.ground(px, pz) - 0.06 * sz, pz], rng.range(0, Math.PI * 2), [kk, kk * rng.range(0.8, 1.2), kk]);
     fp.push({ x: px, z: pz, r: sz * 0.6 });

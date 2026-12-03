@@ -25,7 +25,7 @@ export async function test(engine) {
   if (tv) {
     const v = tv.split(',').map(Number);
     const set = engine.params.get('set');
-    const r = await (set === '2' ? testSet2 : set === '3' ? testSet3 : set === '4' ? testSet4 : set === '5' ? testSet5 : set === '6' ? testSet6 : async () => null)(engine, put, groups, det, t0);
+    const r = await (set === '2' ? testSet2 : set === '3' ? testSet3 : set === '4' ? testSet4 : set === '5' ? testSet5 : set === '6' ? testSet6 : set === '8' ? testSet8 : async () => null)(engine, put, groups, det, t0);
     if (r) { r.views.push({ pos: v.slice(0, 3), target: v.slice(3, 6), fov: v[6] || 40 }); return r; }
   }
   if (engine.params.get('set') === '2') return testSet2(engine, put, groups, det, t0);
@@ -34,6 +34,7 @@ export async function test(engine) {
   if (engine.params.get('set') === '5') return testSet5(engine, put, groups, det, t0);
   if (engine.params.get('set') === '6') return testSet6(engine, put, groups, det, t0);
   if (engine.params.get('set') === '7') return testSet7(engine, put, groups, det, t0);
+  if (engine.params.get('set') === '8') return testSet8(engine, put, groups, det, t0);
   // 七开间歇山大殿（黄琉璃剪边绿心、五踩斗拱、和玺彩画、汉白玉台基栏杆）
   put(ARCH.buildHall({ bays: [5.2, 4.6, 4.2, 3.6], depth: 15, roof: 'xieshan', tiles: 'yellow_green_edge', dougong: 'wucai', painting: 'hexi', platform: { height: 1.4, material: 'marble', balustrade: true, steps: 'front' }, rng: engine.rng('hall7'), detail: det }), 0, 0, 0);
   // 卷棚歇山殿（灰瓦、苏式彩画、无斗拱、前廊）
@@ -275,6 +276,47 @@ async function testSet7(engine, put, groups, det, t0) {
       { pos: [10, 30, 62], target: [0, 3, 0], fov: 42 },     // 0 俯视（镜头 4/5 的俯角）
       { pos: [6, 4, 34], target: [0, 3, 6], fov: 55 },        // 1 平视（宫墙、柱）
       { pos: [-30, 9, -30], target: [-22, 3, 0], fov: 50 },   // 2 自北看 v1 殿背面（柱、檐下）
+    ],
+  };
+}
+
+// 第 8 组（大观园第 2 轮）：木作换色、偶数开间、逐间门窗、wallStyle、亭对穿入口、楼阁 seatsSkip、砖门楼、沁芳亭桥栏杆与兽面
+async function testSet8(engine, put, groups, det, t0) {
+  const { buildPavilionBridge } = await import('../sites/yihong/qinfang.js');
+  const tri = [];
+  const add = (g, x, z, h = 180) => { ARCH.placeOnSite(engine, g, [x, 0, z], h); engine.add(g); tri.push(Math.round((g.userData.triangles || 0) / 100) / 10 + 'k'); return g; };
+  // A 潇湘馆式：三间一明两暗（明间门、次间窗），绿柱绿棂、霞影纱
+  add(ARCH.buildHall({ bays: [3.2, 2.8], depth: 6, columnHeight: 3.0, porch: 0, roof: 'juanpeng_yingshan', painting: 'suzhi', columnColor: 'green', lattice: 'green', gauze: 'rose', doors: { front: ['window', 'door', 'window'], back: 'windows' }, rng: 's8a', detail: det }), -34, 0);
+  // B 两间小小退步（偶数开间），本色木棂
+  add(ARCH.buildHall({ bayList: [2.5, 2.5], depth: 3.8, columnHeight: 2.6, porch: 0, roof: 'juanpeng_yingshan', painting: 'plain', columnColor: 'green', doors: { front: ['window', 'door'] }, plaque: false, rng: 's8b', detail: det }), -22, 0);
+  // C 正门式：五间不施朱粉（painting plain → 默认本色木棂心与槛框）、本色柱、水磨砖山墙
+  add(ARCH.buildHall({ bays: [3.8, 3.4, 3.2], depth: 7, roof: 'juanpeng_xieshan', painting: 'plain', columnColor: 'wood', wallStyle: 'brick', doors: { front: ['wall', 'windows', 'doors', 'windows', 'wall'] }, platform: { height: 0.7, material: 'marble' }, rng: 's8c', detail: det }), -4, 0);
+  // D 茅屋（默认本色木棂、土壁）；E 粉墙三间（wallStyle white），黑漆槛框、白纱
+  add(ARCH.buildHall({ bays: [3.2, 2.9], depth: 5.5, roof: 'xuanshan', tiles: 'thatch', columnColor: 'wood', porch: 0, plaque: false, doors: { front: 'mixed', sides: 'wall' }, rng: 's8d', detail: det }), 15, 0);
+  add(ARCH.buildHall({ bays: [3.2, 2.9], depth: 5.5, roof: 'juanpeng_yingshan', columnColor: 'red', wallStyle: 'white', lattice: 'black', gauze: 'white', woodColor: 'black', doors: { front: ['wall', 'doors', 'wall'] }, plaque: false, rng: 's8e', detail: det }), 28, 0);
+  // F 六角亭对穿入口；G 单层周围廊榭（左山不设坐凳）
+  add(ARCH.buildPavilion({ shape: 'hex', size: 4.8, columnHeight: 3.0, entrances: [0, 180], platform: { height: 0.45, material: 'marble' }, rng: 's8f', detail: det }), 40, 0);
+  add(ARCH.buildTower({ storeys: 1, bays: [3.6, 3.2], depth: 7, lower: 'gallery', seats: true, seatsSkip: ['left', { side: 'front', bay: 0 }], roof: 'juanpeng_xieshan', columnColor: 'green', lattice: 'green', rng: 's8g', detail: det }), 54, 0);
+  // H 砖门楼（过街门）+ 两侧粉墙；I 平口门楼、粉墙身、带门扇
+  add(ARCH.buildGate({ type: 'menlou', plaqueText: ['穿云', '度月'], rng: 's8h', detail: det }), 72, 0);
+  add(ARCH.buildWall([[64, 0], [69.6, 0]], { style: 'white', height: 3.2, detail: det }), 0, 0, 180);
+  add(ARCH.buildWall([[74.4, 0], [80, 0]], { style: 'white', height: 3.2, detail: det }), 0, 0, 180);
+  add(ARCH.buildGate({ type: 'menlou', arch: 'flat', body: 'white', doors: true, width: 1.6, rng: 's8i', detail: det }), 86, 0);
+  // J 沁芳亭桥（栏杆 + 兽面），无水
+  const { group: br } = buildPavilionBridge({ L: 26, W: 4.6, W2: 7.8, P: 3.9, H: 2.2, wY: -1.0, det, lod: 'near' });
+  br.position.set(0, 0, -34); engine.add(br);
+  console.log(`[arch_cn] set8 built in ${Math.round(performance.now() - t0)} ms; triangles A–I ${tri.join(' ')}; bridge ${Math.round(br.userData.triangles / 100) / 10}k`);
+  void put; void groups;
+  return {
+    views: [
+      { pos: [26, 24, 52], target: [26, 2, 0], fov: 60 },      // 0 全景
+      { pos: [-28, 3.2, 14], target: [-28, 2.2, 0], fov: 50 },  // 1 一明两暗 + 两间退步
+      { pos: [5, 3.5, 17], target: [5, 2.5, 0], fov: 55 },      // 2 本色正门 + 茅屋
+      { pos: [47, 4, 16], target: [47, 2, 0], fov: 55 },        // 3 亭对穿 + 榭 seatsSkip
+      { pos: [79, 3.2, 12], target: [79, 3, 0], fov: 50 },      // 4 门楼
+      { pos: [9, 3.5, -22], target: [0, 2.2, -34], fov: 45 },   // 5 桥栏杆
+      { pos: [2.5, 1.0, -28.5], target: [0, 1.4, -30.3], fov: 35 }, // 6 兽面特写
+      { pos: [36, 3.2, 10], target: [28, 2.2, 0], fov: 50 },    // 7 粉墙黑漆
     ],
   };
 }

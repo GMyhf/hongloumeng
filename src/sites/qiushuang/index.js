@@ -10,6 +10,7 @@
 // 内院（方砖十字甬路，梧桐一对、芭蕉丛）→ 正房秋爽斋三间（面阔大、不隔断，歇山灰瓦，朱柱）。
 // 院东、院西在游廊之外各留一片草地：东侧大梧桐一株、山石一块。
 import { heightAt } from '../../world/heightfield.js';
+import { linkGate } from '../gate/link.js';
 
 export async function buildQiushuang(engine, S) {
   const HW = 23, ZF = 20, ZB = -20;
@@ -56,6 +57,7 @@ export async function buildQiushuang(engine, S) {
     ],
   });
   S.gate(0, ZF, 'S', { type: 'chuihua', width: 3.2, depth: 2.6, height: 3.0, tiles: 'grey' });
+  linkGate(engine, S, [0, ZF + 1.5]);   // 第 2 轮：院门外甬路接园路端点
 
   // ------------------------------------------------------------ 铺地：前院甬路、内院十字甬路、阶前月台
   const fz0 = XZ + fFP.hd;               // 晓翠堂台明前沿
@@ -79,7 +81,7 @@ export async function buildQiushuang(engine, S) {
     [7.2, fz0 + 3.0, 3.6], [8.6, fz0 + 5.6, 3.0], [-4.2, ZF - 2.8, 3.2],   // 前院
     [17.8, 9.0, 3.8], [19.2, 6.8, 3.2], [-18.6, -8.0, 3.6],              // 东西草地
   ];
-  for (const [x, z, h] of bananas) S.tree(x, z, 'banana', h);
+  for (const [x, z, h] of bananas) S.tree(x, z, 'banana', Math.min(3.5, h));   // 第 2 轮：芭蕉 size = 高 2.5–3.5 m
   S.rock(15.6, 4.2, 1.6, 'peak');
   S.rock(-15.4, -12.0, 1.2, 'flat');
   stats.trees = 5 + bananas.length;

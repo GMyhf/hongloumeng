@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import * as ARCH from '../../arch-cn/index.js';
 import { box } from '../../arch-cn/geom.js';
 import { heightAt } from '../../world/heightfield.js';
+import { linkGate } from '../gate/link.js';
 
 /** 院落尺寸（局部）：东西半宽、前墙 z、后墙 z、正房中心 z */
 export const YH = { hw: 23, zF: 20.5, zB: -36, zMain: -14.5 };
@@ -71,6 +72,7 @@ export function buildYihongCourt(engine, S) {
     openings: [{ seg: 2, at: hw, type: 'door', width: 1.6, height: 2.4 }],
   });
   S.gate(0, zF, 'S', { type: 'chuihua', width: 3.2, depth: 2.6, height: 3.1, tiles: 'grey' }, { name: '怡红院门' });
+  linkGate(engine, S, [0, zF + 1.5]);   // 第 2 轮：院门外甬路接园路端点
   // 前院与后院之间的隔墙：东西各一段（耳房山墙 → 院墙），西段开月洞门
   const xe = 13.3 + (2.9 + 2 * 2.5) / 2 + 0.3;
   S.wall([[-xe, zMain - 1.2], [-hw, zMain - 1.2]], 'white', { height: 3.0, openings: [{ seg: 0, at: (hw - xe) / 2, type: 'moon', r: 1.05 }] });
@@ -88,7 +90,7 @@ export function buildYihongCourt(engine, S) {
 
   // ---------------------------------------------------------------- 院中：蕉棠两植、山石
   // 西：芭蕉数本（"一边种着数本芭蕉"）——一丛大小参差，倚着一块太湖石
-  const banana = [[-13.2, 5.6, 5.2], [-10.8, 3.8, 4.4], [-15.4, 3.4, 3.9], [-12.0, 7.9, 3.4], [-14.6, 8.2, 2.9], [-9.6, 6.6, 2.6]];
+  const banana = [[-13.2, 5.6, 3.5], [-10.8, 3.8, 3.3], [-15.4, 3.4, 3.1], [-12.0, 7.9, 2.9], [-14.6, 8.2, 2.7], [-9.6, 6.6, 2.5]];   // 高度 2.5–3.5 m（flora 约定）
   for (const [x, z, s] of banana) S.tree(x, z, 'banana', s);
   // 东：西府海棠一树（"其势若伞，丝垂翠缕，葩吐丹砂"）
   S.tree(12.4, 4.6, 'crabapple', 9);
@@ -121,7 +123,7 @@ export function buildYihongCourt(engine, S) {
   // 院门外甬路（南出到溪边）
   S.court(-1.3, zF + 1.2, 1.3, zF + 6.5, 'path', { fp: false });
   // 院墙外墙根藤萝（西墙南段）
-  vine(S, -hw - 0.35, 14, 'W', [8, 2.6], 'wall');
+  vine(S, -hw - 0.25, 14, 'W', [8, 2.6], 'wall');   // 墙外皮（粉墙厚 0.45）
   return { pool: poolInfo };
 }
 
@@ -201,7 +203,7 @@ function pergola(engine, S, x0, x1, z, det) {
     const x = x0 + ((x1 - x0) * i) / n;
     for (const s of [-1, 1]) {
       box(mb, [x - 0.07, y0 - 0.2, z + s * d - 0.07], [x + 0.07, y0 + H, z + s * d + 0.07], { aux: [0.1, 0.5, 0.3, 0] });
-      vine(S, x, z + s * (d + 0.1), s > 0 ? 0 : 180, [0.6, H], 'column');
+      vine(S, x, z + s * d, s > 0 ? 0 : 180, [0.14, H], 'column');   // 柱：pos = 柱脚中心，size[0] = 柱径（flora 约定）
     }
     // 横梁
     box(mb, [x - 0.06, y0 + H - 0.02, z - d - 0.35], [x + 0.06, y0 + H + 0.12, z + d + 0.35], { aux: [0.1, 0.5, 0.3, 0] });

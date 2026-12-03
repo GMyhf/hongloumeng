@@ -21,7 +21,7 @@ import { meshRock, mulberry32, simplex, clamp, lerp, sstep, smin, smax } from '.
 import * as HF from '../world/heightfield.js';
 import * as L from '../world/layout.js';
 
-export const CUIZHANG_VERSION = 'cz5';
+export const CUIZHANG_VERSION = 'cz6';   // 第 2 轮：加宽加高、第四列石笋、曲径石衬、洞顶洞壁起伏、体素加密
 
 // ------------------------------------------------------------------ 图元
 function roundCone(x, y, z, ax, ay, az, bx, by, bz, ra, rb) {
@@ -47,21 +47,24 @@ function cuizhangSpec() {
   const G = L.GROUND;
   return {
     name: 'cuizhang', seed: 0xc21a7, o: [cx, cz], t: [1, 0], n: [0, 1], half: E.hx, top: E.top,
+    // 第 2 轮：脊线更饱满（主峰偏西、次峰偏东，中间再起一峰，不留豁口），两端才收低
     crestH: (lx) => {
       const u = lx / E.hx;
-      const main = Math.exp(-(((u + 0.2) / 0.45) ** 2)), sub = 0.8 * Math.exp(-(((u - 0.5) / 0.32) ** 2));
-      return E.top * (0.42 + 0.58 * Math.max(main, sub)) * (1 - 0.35 * sstep(0.8, 1.05, Math.abs(u)));
+      const main = Math.exp(-(((u + 0.2) / 0.42) ** 2)), sub = 0.85 * Math.exp(-(((u - 0.52) / 0.3) ** 2)), mid = 0.8 * Math.exp(-(((u - 0.16) / 0.26) ** 2));
+      return E.top * (0.55 + 0.45 * Math.max(main, sub, mid)) * (1 - 0.4 * sstep(0.78, 1.05, Math.abs(u)));
     },
     baseY: () => G,
     rows: [
       { v: (lx) => 5.0 + 1.2 * Math.sin(lx * 0.23 + 1.3), hk: [0.5, 0.85], r0: [1.0, 1.7], step: [2.0, 3.0], lean: [0.02, 0.16] },
       { v: (lx) => -1.2 + 1.6 * Math.sin(lx * 0.17 + 0.6), hk: [0.75, 1.05], r0: [1.5, 2.4], step: [1.7, 2.5], lean: [-0.08, 0.08] },
-      { v: (lx) => -6.2 + 1.0 * Math.sin(lx * 0.19 + 2.1), hk: [0.5, 0.78], r0: [1.2, 2.0], step: [2.4, 3.6], lean: [-0.14, 0] },
+      { v: (lx) => -6.2 + 1.0 * Math.sin(lx * 0.19 + 2.1), hk: [0.6, 0.9], r0: [1.3, 2.1], step: [2.2, 3.2], lean: [-0.14, 0] },
+      // 第 2 轮：第四列（最后）矮石笋，把山体加厚，从门内看不透
+      { v: (lx) => -10.2 + 1.2 * Math.sin(lx * 0.15 + 0.4), hk: [0.42, 0.68], r0: [1.4, 2.2], step: [2.4, 3.6], lean: [-0.12, 0.02] },
     ],
-    skirts: [[0, 0.4, 2.0], [1, 0.62, 2.8], [2, 0.36, 2.2], [1, 1.05, 2.0]],
-    beams: 14,
-    vRange: [E.zn - 6, E.zs + 5], yRange: [G - 1.8, G + E.top + 4.5],
-    path: CZ.path, pathW: CZ.width, cave: CZ.cave, mirror: true,
+    skirts: [[0, 0.4, 2.0], [1, 0.66, 2.9], [2, 0.5, 2.4], [1, 1.05, 2.0], [3, 0.36, 2.2], [2, 0.95, 1.8]],
+    beams: 22,
+    vRange: [E.zn - 5, E.zs + 5], yRange: [G - 1.8, G + E.top + 4.5],
+    path: CZ.path, pathW: CZ.width, cave: CZ.cave, mirror: true, lining: true,
   };
 }
 /** 叠山陡坎（heightfield.SCARPS）的石壁：坎脚一列、坎面一列、坎顶一列，盖住地形的土坎 */
@@ -269,14 +272,24 @@ function makeSDF(spec) {
     // 曲径：cave 段掏成拱顶洞道（洞高 2.5–3 m），其余段为向上略张开的露天石峡
     if (path) {
       const [dp, sp] = pathQ(x, z);
+      // 第 2 轮：石衬——曲径两侧被切开的土山芯一律用叠石衬起来（石峡壁是石，不再露出切口土壁）
+      if (spec.lining && dp < w2 + 4.2) {
+        const core = G + HF.hillsAt(x, z) + 0.35;
+        if (core > G + 0.6) {
+          const lin = Math.max(dp - (w2 + 3.3) + 0.5 * s2x.noise3(x * 0.5, y * 0.3, z * 0.5), y - core);
+          d = smin(d, lin + 0.08 * s1x.noise3(x * 1.7, y * 1.7, z * 1.7), 0.5);
+        }
+      }
       if (dp < 4.5) {
         const inCave = sp > s0 && sp < s1;
         let cut;
+        // 第 2 轮：洞顶、洞壁起伏（团块 + 溶蚀窝），不再是平切的顶面与光滑的壁
+        const wob = 0.22 * s3x.noise3(x * 0.7 + 3.1, y * 0.55, z * 0.7) + 0.09 * s4x.noise3(x * 1.9, y * 1.9, z * 1.9);
         if (inCave) {
-          const hh = 2.55 + 0.45 * (1 - clamp(dp / (w2 + 0.4), 0, 1) ** 2);
-          cut = Math.max(dp - (w2 + 0.35), y - (yFloor + hh));
+          const hh = 2.6 + 0.45 * (1 - clamp(dp / (w2 + 0.4), 0, 1) ** 2) + 0.35 * s2x.noise3(x * 0.45 + 9.7, 0.3, z * 0.45);
+          cut = smax(dp - (w2 + 0.4) - wob, y - (yFloor + hh) - wob * 0.8, 0.45);
         } else {
-          cut = dp - (w2 + 0.35 + 0.16 * Math.max(0, y - yFloor));
+          cut = dp - (w2 + 0.4 + 0.16 * Math.max(0, y - yFloor)) - wob;
         }
         cut = Math.max(cut, yFloor - 0.3 - y);
         d = smax(d, -cut, 0.3);
@@ -291,7 +304,7 @@ function makeSDF(spec) {
 /** 叠石山网格（世界坐标）。preview 0.24 m 体素，high 0.16 m */
 export function buildRangeGeometry(spec, qualityName = 'high') {
   const { sdf } = makeSDF(spec);
-  const cell = qualityName === 'preview' ? 0.24 : 0.16;
+  const cell = qualityName === 'preview' ? 0.22 : 0.16;   // 第 2 轮：preview 0.24 → 0.22（洞壁锯齿主要来自 mesher 越界的长三角形，已在 gen.meshRock 修掉）
   const box = specBox(spec, 0);
   return meshRock(sdf, {
     min: [box[0], spec.yRange[0], box[1]], max: [box[2], spec.yRange[1], box[3]],

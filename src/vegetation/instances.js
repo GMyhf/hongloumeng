@@ -228,7 +228,9 @@ export class VegSystem {
         for (let pi = 0; pi < L.pages.length; pi++) {
           const pg = L.pages[pi];
           const c = clamp(counts[l] - pi * L.page, 0, L.page);
-          for (const m of pg.parts) { m.count = c; m.visible = c > 0; }
+          // perf r2（确定性）：实例换了就让 three 重算实例包围球（它只在 null 时算一次并永久缓存，
+          // 不透明队列按包围球中心排序，过期的中心使绘制顺序随之前渲过的镜头变化）
+          for (const m of pg.parts) { m.count = c; m.visible = c > 0; m.boundingSphere = null; m.boundingBox = null; }
           pg.im.clearUpdateRanges(); pg.ic.clearUpdateRanges();
           if (c) {
             pg.im.addUpdateRange(0, c * 16); pg.ic.addUpdateRange(0, c * 3);

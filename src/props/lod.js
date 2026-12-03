@@ -78,6 +78,8 @@ export class InstSet {
       for (const im of L.meshes) {
         im.count = counts[i];
         im.instanceMatrix.needsUpdate = true;
+        // perf r2（确定性）：three 只在 null 时算实例包围球并永久缓存（排序深度、阴影剔除都用它），实例换了要清掉
+        im.boundingSphere = null; im.boundingBox = null;
         im.visible = counts[i] > 0;
       }
     });

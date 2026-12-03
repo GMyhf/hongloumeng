@@ -12,7 +12,7 @@ import { buildTaihu } from './taihu.js';
 import { buildBlock } from './blocks.js';
 import { mulberry32 } from './gen.js';
 
-export const VERSION = 'v3';
+export const VERSION = 'v4';   // 第 2 轮：meshRock 网格对齐（去掉长三角形）
 
 // 各组的数量与分辨率（preview 组用更少、更粗的变体）
 const SETS = {
@@ -23,7 +23,11 @@ const SETS = {
   huangLo: { h: { n: 8, res: 3 }, p: { n: 8, res: 3 } },
   qing: { h: { n: 12, res: 7 }, p: { n: 10, res: 6 } },
   qingLo: { h: { n: 8, res: 2 }, p: { n: 6, res: 2 } },
+  // 第 2 轮（terrain-water）：玲珑大峰（蘅芜苑"插天的大玲珑山石"等 5 m 以上的主峰）：更宽、孔洞更多更大（瘦皱漏透）
+  taihuGrand: { h: { n: 4, res: 56 }, p: { n: 3, res: 40 } },
 };
+/** 各组自己的烘焙版本（缺省用 VERSION）：新加的组单独起版本，不让已烘焙的老组失效 */
+const SET_VERSION = {};
 
 // 黄石/青石的变体比例（米，规范尺寸；摆放时再按需缩放）
 const HUANG_SIZES = [[1.6, 0.9, 1.1], [1.6, 0.42, 0.95], [2.0, 0.8, 1.2], [0.9, 1.4, 0.8], [1.7, 1.3, 1.1], [2.6, 0.8, 1.5], [1.2, 0.7, 0.9], [1.5, 0.5, 1.3]];
@@ -37,6 +41,7 @@ function buildSet(name, tier) {
     const seed = 1000 + i * 37 + (name.startsWith('taihu') ? 0 : name.startsWith('huang') ? 5000 : 9000);
     let g;
     if (name === 'taihuPeak') g = buildTaihu(seed, { kind: i % 4 === 3 ? 'slab' : 'peak', height: 3.2, res: cfg.res });
+    else if (name === 'taihuGrand') g = buildTaihu(seed + 7700, { kind: 'peak', height: 3.2, width: 3.2 * (0.46 + 0.06 * (i % 2)), porosity: 1.75, holes: 3 + (i % 3), res: cfg.res });
     else if (name.startsWith('taihuLump')) g = buildTaihu(seed + 300, { kind: i % 5 === 4 ? 'slab' : 'lump', height: i % 5 === 4 ? 1.3 : 0.9, res: cfg.res });
     else if (name.startsWith('huang')) g = buildBlock(seed, { type: 'huang', size: HUANG_SIZES[i % HUANG_SIZES.length].map((v) => v * (0.9 + 0.2 * R())), res: cfg.res });
     else g = buildBlock(seed, { type: 'qing', size: QING_SIZES[i % QING_SIZES.length].map((v) => v * (0.9 + 0.2 * R())), res: cfg.res });
@@ -97,7 +102,7 @@ export function unpackSet(geo) {
   return out;
 }
 
-export const bakeName = (name, tier) => `rk-${VERSION}-${tier}-${name}`;
+export const bakeName = (name, tier) => `rk-${SET_VERSION[name] || VERSION}-${tier}-${name}`;
 export const tierOf = (qualityName) => (qualityName === 'preview' ? 'p' : 'h');
 
 const _libs = new Map();

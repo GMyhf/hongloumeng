@@ -6,12 +6,13 @@
 //   屋后槿篱（编竹篱骨 + 木槿灌丛挂点）围一小院，篱门外一条小径逶迤北去，四面芦苇（herb 挂点 kind 'reed'）。
 import * as THREE from 'three';
 import * as ARCH from '../../arch-cn/index.js';
-import { heightAt, waterSDF } from '../../world/heightfield.js';
+import { heightAt, waterSDF, LUXUE_PATH } from '../../world/heightfield.js';
 import { siteOf, spanOf, bays } from '../common.js';
 import { box } from '../../arch-cn/geom.js';
 import { bambooFence, culm } from './bamboo.js';
 import { cmb } from './custom.js';
 import { herb } from './ziling.js';
+import { earthPlatform } from '../daoxiang/farm.js';
 
 /** 局部 lx 处沿 +z 到水的距离 */
 function waterAhead(S, lx, z0 = -10, maxL = 60) {
@@ -62,22 +63,26 @@ export function buildLuxue(engine, out, C) {
     rel = Math.max(-22, Math.min(22, rel));
     const W = spanOf(bays(u.n, u.bw));
     const zc = Math.min(18, d0 - 2.0 - u.depth / 2 - 0.6) - (u.back || 0);
+    // 第 2 轮（sites）：台基改毛石台帮 + 夯土台面（daoxiang/farm.js earthPlatform），门窗本色木（arch lattice/woodColor 'wood'）
+    const PH = 0.3;
     const g = S.hall(u.lx, zc, rel, {
       n: u.n, bw: u.bw, depth: u.depth, columnHeight: 2.7, roof: 'xuanshan', tiles: 'thatch', painting: 'plain', columnColor: 'wood', porch: 0,
-      doors: { front: u.main ? 'mixed' : 'windows', back: 'wall', sides: 'wall' }, platform: { height: 0.3, material: 'bluestone', steps: 'front' },
-    }, u.main ? { slots: true, text: '芦雪庵', name: '芦雪庵' } : { name: '芦雪庵' });
+      lattice: 'wood', woodColor: 'wood',
+      doors: { front: u.main ? 'mixed' : 'windows', back: 'wall', sides: 'wall' }, platform: { height: 0, steps: 'none' },
+    }, u.main ? { slots: true, text: '芦雪庵', name: '芦雪庵', y: S.top + PH } : { name: '芦雪庵', y: S.top + PH });
+    earthPlatform(out.kit, g, W / 2 + 0.5, u.depth / 2 + 0.5, PH, { steps: u.main ? 1.8 : 0 });
     placed.push({ ...u, zc, rel, W, g });
     // 村居不施朱漆：槛框、门扇的朱红改为原木色
     g.traverse((m) => { if (m.isMesh && m.userData.matKey === 'red') { m.userData.matKey = 'wood'; m.material = ARCH.materialFor('wood'); } });
     // 山墙竹牖
     g.updateMatrixWorld(true);
     for (const sx of [-1, 1]) {
-      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(sx * (W / 2 + 0.2), 0.3 + 1.6, 0).multiply(new THREE.Matrix4().makeRotationY(sx * Math.PI / 2)));
+      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(sx * (W / 2 + 0.2), 1.6, 0).multiply(new THREE.Matrix4().makeRotationY(sx * Math.PI / 2)));
       bambooWindow(C, out.kit, M, 0.9, 0.8, R);
     }
     // 后檐墙竹牖（两间）
     for (const x of [-W * 0.28, W * 0.28]) {
-      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0.3 + 1.7, -u.depth / 2 - 0.2).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
+      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(x, 1.7, -u.depth / 2 - 0.2).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
       bambooWindow(C, out.kit, M, 1.0, 0.7, R);
     }
   }
@@ -155,6 +160,39 @@ export function buildLuxue(engine, out, C) {
   pg.name = '芦雪庵去径';
   ARCH.footprintTo(engine, pg);
   out.groups.push(pg);
+  let stones = 0, luxP = [];
+  // ---------------- 穿芦度苇（第 2 轮 sites）：terrain-water 给的去径（registry.terrain.luxuePath，自屋前河滩下水、
+  // 斜穿芦雪溪浅处、在南岸苇滩里逶迤南去到大池北岸）。水中段一步一块踏石（顶面出水 6–12 cm），苇滩段隔一步
+  // 铺一块石板；石块大小、偏转、左右摆动各不相同。
+  {
+    const LP = engine.registry.terrain?.luxuePath || {
+      width: LUXUE_PATH.width,
+      pts: LUXUE_PATH.pts.map(([x, z]) => [x, heightAt(x, z), z]),
+      wet: LUXUE_PATH.pts.map(([x, z]) => (waterSDF(x, z) < 0.2 ? 1 : 0)),
+    };
+    const P = LP.pts, st = out.kit.mb('bluestone');
+    let nStone = 0;
+    for (let i = 0; i < P.length; i++) {
+      const [x, y, z] = P[i];
+      const q = P[Math.min(P.length - 1, i + 1)], p0 = P[Math.max(0, i - 1)];
+      const tx = q[0] - p0[0], tz = q[2] - p0[2], tl = Math.hypot(tx, tz) || 1;
+      const yaw = Math.atan2(-tz / tl, tx / tl) + R.range(-0.35, 0.35);
+      const off = R.range(-0.18, 0.18);
+      const cx = x - (tz / tl) * off, cz = z + (tx / tl) * off;
+      const wet = LP.wet[i];
+      if (!wet && i % 2) continue;                                   // 苇滩上隔一步一块
+      const a = R.range(0.5, 0.72), b = R.range(0.38, 0.55);
+      const g = heightAt(cx, cz);
+      const top = wet ? Math.max(0.06, g + 0.12) + R.range(0, 0.06) : g + R.range(0.03, 0.07);
+      st.push(); st.apply(new THREE.Matrix4().makeTranslation(cx, 0, cz).multiply(new THREE.Matrix4().makeRotationY(yaw)));
+      box(st, [-b / 2, Math.min(g, top) - 0.25, -a / 2], [b / 2, top, a / 2], { aux: [0.25 + R.range(0, 0.2), 0.6, 0.6, 0], faces: { bottom: false } });
+      st.pop();
+      nStone++;
+    }
+    stones = nStone;
+    luxP = P.map((p) => [p[0], p[2]]);
+    engine.footprints.addPath(luxP.filter((_, k) => k % 2 === 0 || k === luxP.length - 1), 0.7, 'path');
+  }
   // 屋前小径：主屋门前到钓台
   // ---------------- 四面芦苇：herb 挂点（flora 消费）；避开屋、院、径与深水
   const nearPath = (x, z) => {
@@ -162,6 +200,11 @@ export function buildLuxue(engine, out, C) {
       const [ax, az] = pathW[i - 1], [bx, bz] = pathW[i];
       const ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez)));
       if (Math.hypot(x - ax - ex * t, z - az - ez * t) < 1.9) return true;
+    }
+    for (let i = 1; i < luxP.length; i++) {
+      const [ax, az] = luxP[i - 1], [bx, bz] = luxP[i];
+      const ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+      if (Math.hypot(x - ax - ex * t, z - az - ez * t) < 1.4) return true;   // 穿芦度苇：踏石两侧让出一步
     }
     return false;
   };
@@ -186,5 +229,5 @@ export function buildLuxue(engine, out, C) {
   // 岸边几株垂柳（河滩上的老柳），屋东西两头各一
   S.tree(-24, main.zc + 2, 'willow', 10.5);
   S.tree(23, main.zc - 1, 'willow', 9.5);
-  return { site: S, reeds: nReed };
+  return { site: S, reeds: nReed, stones };
 }

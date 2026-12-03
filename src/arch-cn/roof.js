@@ -301,8 +301,8 @@ export function buildRoof(kit, R) {
 
   // ---------------------------------------------------------------- 檐口：连檐瓦口带 + 望板（檐下）+ 椽子
   const soffit = R.soffit ?? 1.6;
-  const red = kit.mb(thatch ? 'wood' : 'red');
-  const painted = kit.mb(thatch ? 'wood' : 'painted');
+  const red = kit.mb(thatch ? 'wood' : (kit.roofWoodKey || 'red'));   // 第 2 轮（大观园）：素作建筑的望板、连檐随门窗木色（kit.roofWoodKey）
+  const painted = kit.mb(thatch ? 'wood' : (kit.roofPaintKey || 'painted'));   // 第 2 轮（大观园）：砖门楼的椽头为砖（kit.roofPaintKey）
   const lianyan = thatch ? tile : red, lyAux = thatch ? [0, 0, 0, 4] : [0.2, 0.5, 0, 0];
   const fei = atlasRect('swatch', 'feiTou'), yan = atlasRect('swatch', 'yanTou'), grn = atlasRect('swatch', 'greenW'), blu = atlasRect('swatch', 'blueW');
   for (const S of slopes) {

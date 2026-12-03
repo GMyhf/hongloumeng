@@ -41,14 +41,18 @@ export function buildJiayin(engine, out, X, reg) {
   const gF = heightAt(fx, fz);
   if (top1 - gF > 0.3) stair(H, [hx, zF + D - 0.02], [hx, zF + D + Math.min(4.5, (top1 - gF) / 0.16 * 0.3)], top1, gF + 0.05, 3.0);
   // 大树浓荫：槐、榆
+  // 第 2 轮（sites）：嘉荫堂原先被月台前两株 16–17 m 的大槐挡住大半（镜头 7/9/11 都从南面看）——
+  // 大树移到两山外侧与堂后（"浓荫"从后、从侧罩下来），月台正前不种；东南一株退到月台外 9 m，树冠不压堂的正立面。
   const trees = [
-    [hx - hwM - 3.2, zF + D - 1, 'huai', 17], [hx + hwM + 3.4, zF + D - 2, 'huai', 16], [hx - hwP - 3.5, hz - 1, 'elm', 16],
-    [hx + hwP + 3.8, hz + 1.5, 'elm', 15], [hx - 5, zB - 4.5, 'huai', 15], [hx + 6, zB - 4, 'elm', 14.5], [hx + hwM + 7.5, zF + D + 2, 'huai', 14],
+    [hx - hwP - 5.0, hz + 0.5, 'huai', 16], [hx + hwP + 5.2, hz - 0.5, 'huai', 15.5], [hx - hwP - 3.8, zB - 2.5, 'elm', 15],
+    [hx + hwP + 3.6, zB - 3.0, 'elm', 14.5], [hx - 5, zB - 5.0, 'huai', 16], [hx + 6, zB - 4.5, 'elm', 14.5], [hx + hwM + 9.5, zF + D + 3, 'huai', 13],
   ];
   for (const [lx, lz, sp, h] of trees) treeAt(H, lx, lz, sp, h);
   // 挡土墙藤萝（前面与两侧高出地面处）
   for (const [lx, lz, face, top] of [[hx - hwM, zF + D / 2, 'W', top1], [hx + hwM, zF + D / 2, 'E', top1], [hx - 3.5, zF + D, 'S', top1], [hx + 3.5, zF + D, 'S', top1], [hx - hwP, hz, 'W', top0], [hx + hwP, hz, 'E', top0]]) {
-    const [x, z] = H.w(lx, lz);
+    // 挂点贴在挡土块石面外皮（块石外探约 0.15–0.3 m），不在墙中线
+    const on = { W: [-0.25, 0], E: [0.25, 0], S: [0, 0.25] }[face];
+    const [x, z] = H.w(lx + on[0], lz + on[1]);
     const g = heightAt(x, z);
     if (top - g < 0.8) continue;
     (engine.slots.vine ||= []).push({ pos: [x, g, z], facing: H.head(face), size: [2.6, top - g], tag: 'vine', host: 'wall', site: 'jiayin' });

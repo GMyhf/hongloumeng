@@ -9,7 +9,7 @@
 //
 //   buildTree(species, seed) → { H, R, lods: [{bark, blob, card}, ...] }
 import { GeoBuilder, v3, perp, rotAxis, clamp, lerp, smoothstep, cellRect, addBlob, addCard, addTube } from './util.js';
-import { LEAF, CON, GRID, BLOOM } from './atlas.js';
+import { LEAF, CON, GRID, BLOOM, BLOOM_RECT } from './atlas.js';
 import { Simplex } from '../core/noise.js';
 import { RNG, hashString } from '../core/rng.js';
 
@@ -64,12 +64,15 @@ const SPEC = {
     clusterR: [0.3, 0.5], cards: 3, leafCells: LEAF.shrub, patch: LEAF.shrubPatch, inner: 0.9, flat: 0.8, lobes: 0.22,
   },
   // ---- 第 1 轮 flora：大观园花木（叶卡与密实面在 bloomAtlas，见 atlas.js 的 BLOOM）
-  // 西府海棠：主枝斜上直立、冠顶平展如伞（第十七回"其势若伞，丝垂翠缕"），树高 4–6 m
+  // 西府海棠：主枝直立丛生、冠顶平展如伞，外缘枝梢与花梗下垂（第十七回"其势若伞，丝垂翠缕，葩吐丹砂"），树高 4.5–6.5 m
+  // 第 2 轮：主枝夹角收小（直立）、冠更宽更扁、冠中心抬高；叶簇只铺在冠的上壳与外缘（shell），
+  //   外缘叶卡下垂（droop），冠下露出直立的枝干——远看是一把伞，不是一个球。
   crabapple: {
-    trunkH: [1.1, 1.7], trunkR: [0.12, 0.18], stems: [1, 2], gnarl: 0.3, twist: 0.2,
-    limbs: [4, 6], limbAng: [0.28, 0.55], limbLen: [2.2, 3.2], depth: 3, kids: [3, 4], kidLen: 0.62,
-    tropism: 0.32, wander: 0.4, crownW: [4.4, 6.2], crownH: [3.6, 4.8], crownY: 0.62,
-    clusterR: [0.42, 0.62], cards: 4, leafCells: BLOOM.crabapple, patch: BLOOM.crabapplePatch, inner: 0.6, flat: 0.8, lobes: 0.2,
+    trunkH: [1.3, 1.9], trunkR: [0.12, 0.18], stems: [1, 3], spread: 0.5, gnarl: 0.25, twist: 0.15,
+    limbs: [5, 7], limbAng: [0.12, 0.34], limbLen: [2.8, 3.8], depth: 3, kids: [3, 4], kidLen: 0.6,
+    tropism: 0.42, wander: 0.32, crownW: [6.0, 8.0], crownH: [2.6, 3.4], crownY: 0.74,
+    clusterR: [0.4, 0.58], cards: 4, leafCells: BLOOM.crabapple, patch: BLOOM.crabapplePatch, inner: 0.5, flat: 0.7, lobes: 0.18,
+    shell: -0.15, droop: 0.55,
   },
   // 梨：大株，冠卵圆略开展，树高 6–8 m（潇湘馆后院"大株梨花"）
   pear: {
@@ -90,7 +93,7 @@ const SPEC = {
     trunkH: [0.6, 1.1], trunkR: [0.1, 0.16], stems: [1, 2], gnarl: 0.85, twist: 0.45,
     limbs: [3, 5], limbAng: [0.6, 1.15], limbLen: [1.6, 2.7], depth: 3, kids: [2, 4], kidLen: 0.66,
     tropism: 0.18, wander: 0.75, crownW: [3.6, 5.4], crownH: [2.8, 3.8],
-    clusterR: [0.34, 0.52], cards: 4, leafCells: BLOOM.plum, patch: BLOOM.plumPatch, inner: 0.4, flat: 0.85, lobes: 0.3,
+    clusterR: [0.34, 0.52], cards: 4, leafCells: BLOOM.plum, patch: BLOOM.plumPatch, patchRect: BLOOM_RECT.leafNew, inner: 0.4, flat: 0.85, lobes: 0.3,
   },
   // 桂花：常绿，基部多干，浓密圆冠，树高 3.5–5 m（藕香榭"岸上的两棵桂花"）
   osmanthus: {
@@ -104,7 +107,7 @@ const SPEC = {
     trunkH: [1.8, 2.6], trunkR: [0.18, 0.26], stems: [1, 1], gnarl: 0.15, twist: 0.1, leader: true,
     limbs: [5, 7], limbAng: [0.35, 0.65], limbLen: [2.6, 3.8], depth: 3, kids: [3, 4], kidLen: 0.6,
     tropism: 0.35, wander: 0.3, crownW: [5.0, 6.8], crownH: [6.5, 8.5], crownY: 0.52,
-    clusterR: [0.6, 0.85], cards: 3, leafCells: BLOOM.magnolia, patch: BLOOM.magnoliaPatch, inner: 0.8, flat: 0.92, lobes: 0.2,
+    clusterR: [0.6, 0.85], cards: 3, leafCells: BLOOM.magnolia, patch: BLOOM.magnoliaPatch, patchRect: BLOOM_RECT.leafNew, inner: 0.8, flat: 0.92, lobes: 0.2,
   },
 };
 /** 小乔木（桃杏类）：叶团少、远级叶卡保留较多 */
@@ -229,7 +232,7 @@ export function buildTree(species, seed, opts = {}) {
   const extra = Math.round((species === 'shrub' ? 10 : species === 'thicket' ? 44 : SMALL.has(species) ? 40 : 64) * (S.inner + 0.3));
   for (let i = 0; i < extra; i++) {
     const d = v3.norm(rng.sphere());
-    if (d[1] < -0.5 && !shrubby) continue;
+    if (d[1] < (S.shell ?? -0.5) && !shrubby) continue;
     const k = rng.range(0.55, 0.95) * envR(d);
     const p = [cc[0] + d[0] * crownW * 0.5 * k, cc[1] + d[1] * crownH * 0.5 * k, cc[2] + d[2] * crownW * 0.5 * k];
     if (shrubby && p[1] < 0.15) p[1] = 0.15 + rng.random() * 0.2;
@@ -249,7 +252,7 @@ export function buildTree(species, seed, opts = {}) {
     return clamp(0.25 + 0.75 * smoothstep(0.2, 1.0, l) * (0.7 + 0.3 * smoothstep(-1, 0.6, d[1])), 0.12, 1);
   };
   const sway = (p) => clamp(Math.hypot(p[0], p[2]) / (crownW * 0.5) * 0.6 + p[1] / H * 0.5, 0, 1);
-  const patch = cellRect(S.patch, GRID, 0.08);
+  const patch = S.patchRect || cellRect(S.patch, GRID, 0.08);
 
   // ------------------------------------------------------------------ geometry
   function emitWood(gb, maxDepth, radials, minR) {
@@ -279,6 +282,8 @@ export function buildTree(species, seed, opts = {}) {
         // cards point outward-up from the cluster centre, random roll
         let up = v3.norm(v3.add(v3.mul(bn, 0.7), [rngC.range(-0.6, 0.6), rngC.range(0.2, 0.9), rngC.range(-0.6, 0.6)]));
         if (S.needles) up = v3.norm([up[0], Math.abs(up[1]) + 0.4, up[2]]);
+        // 第 2 轮（海棠"丝垂翠缕"）：冠外缘、冠下半的叶簇一部分叶卡朝外下垂
+        if (S.droop && rngC.chance(S.droop * smoothstep(0.35, 0.9, Math.hypot(bn[0], bn[2])))) up = v3.norm([bn[0] * 0.8, -rngC.range(0.6, 1.1), bn[2] * 0.8]);
         const side = rotAxis(perp(up), up, rngC.random() * Math.PI * 2);
         const sz = c.r * rngC.range(1.35, 1.85) * sizeK * (S.needles ? 0.8 : 1);
         const o = v3.mad(v3.mad(c.p, up, -sz * (S.needles ? 0.6 : 0.45)), [rngC.range(-1, 1), rngC.range(-0.5, 0.5), rngC.range(-1, 1)], c.r * 0.25);

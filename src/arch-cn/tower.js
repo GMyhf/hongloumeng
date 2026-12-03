@@ -11,7 +11,7 @@ import { platform, column, paintedBeam, queti, balustrade, dougongGeometry, PI }
 import { box, clamp, lerp, extrudeXY } from './geom.js';
 import { atlasRect } from '../materials/painted.js';
 import { tileSpec } from '../materials/glazed.js';
-import { asRng, parseRoof, tileKeyOf, profAt, buildFrame, buildRoofFor, fillBay } from './hall.js';
+import { asRng, parseRoof, tileKeyOf, profAt, buildFrame, buildRoofFor, fillBay, joineryColors, wallMatOf, bayKind } from './hall.js';
 import { woodRailing, guaLuo, zuoDeng } from './joinery.js';
 
 const BEASTS = { none: 1, sandou: 3, wucai: 5, qicai: 7 };
@@ -131,8 +131,14 @@ export function buildTower(o = {}) {
   const wantGL = o.guaLuo !== false;
   const spec = tileSpec(o.tiles || 'grey');
   const beastN = o.beasts ?? (spec.field === 'grey' && dg === 'none' ? 0 : BEASTS[dg] ?? 3);
-  const lattice = o.lattice === 'green' ? 4 : 0;
+  // 第 2 轮（大观园）：lattice 'wood'|'black'、gauze、woodColor、wallStyle（同 buildHall）
+  kit.wallMat = wallMatOf(o, kit);
+  const lattice = joineryColors(kit, o, paint);
   const leafRect = atlasRect('leaf', lattice + (o.leafPattern ?? Math.floor(rng.random() * 4)), 2);
+  // 第 2 轮（大观园）：seatsSkip —— 底层坐凳楣子在哪些面 / 哪些间不设（曲廊从山面进榭）：
+  //   'left' | ['left', 'back'] | [{ side: 'left', bay: 0 }]；bay 为该面的柱间序号（front/back 自 -x 起，left/right 自后向前）
+  const skipList = (Array.isArray(o.seatsSkip) ? o.seatsSkip : o.seatsSkip ? [o.seatsSkip] : []).map((e) => (typeof e === 'string' ? { side: e } : e));
+  const seatSkipped = (side, bay) => skipList.some((e) => e.side === side && (e.bay === undefined || e.bay === bay || (Array.isArray(e.bay) && e.bay.includes(bay))));
   const doorsOf = (k) => {
     const base = k === 0 ? { front: 'mixed', back: 'windows', sides: 'windows' } : { front: 'doors', back: 'windows', sides: 'windows' };
     const d = Array.isArray(o.doors) ? o.doors[k] : (k === 0 ? o.doors : (o.doors2 && k === 1 ? o.doors2 : null));
@@ -211,19 +217,22 @@ export function buildTower(o = {}) {
     if (encl) {
       for (let i = 0; i < xsE.length - 1; i++) {
         const isMid = Math.abs((xsE[i] + xsE[i + 1]) / 2) < 0.1;
-        let kf = dK.front; if (kf === 'mixed') kf = isMid || xsE.length - 1 <= 3 ? 'doors' : 'windows';
-        let kb = dK.back; if (kb === 'mixed') kb = isMid ? 'doors' : 'windows';
+        let kf = bayKind(dK.front, i); if (kf === 'mixed') kf = isMid || xsE.length - 1 <= 3 ? 'doors' : 'windows';
+        let kb = bayKind(dK.back, i); if (kb === 'mixed') kb = isMid ? 'doors' : 'windows';
         fillBay(kit, { xa: xsE[i], xb: xsE[i + 1], z: zFE, y0: yk, y1: facTop, kind: kf, isMid, facing: 1, leafRect, rng, r, det });
         fillBay(kit, { xa: xsE[i], xb: xsE[i + 1], z: zBE, y0: yk, y1: facTop, kind: kb, isMid, facing: -1, leafRect, rng, r, det });
       }
       const zs = sideZs(zFE, zBE);
-      for (const sx of [-1, 1]) for (let i = 0; i < zs.length - 1; i++) fillBay(kit, { xa: zs[i], xb: zs[i + 1], z: sx * xsE[xsE.length - 1], y0: yk, y1: facTop, kind: dK.sides, isMid: false, facing: sx, leafRect, rng, r, det, side: true });
+      for (const sx of [-1, 1]) for (let i = 0; i < zs.length - 1; i++) {
+        const ks = bayKind((sx < 0 ? dK.left : dK.right) ?? dK.sides, i);
+        fillBay(kit, { xa: zs[i], xb: zs[i + 1], z: sx * xsE[xsE.length - 1], y0: yk, y1: facTop, kind: ks === 'mixed' ? 'windows' : ks, isMid: false, facing: sx, leafRect, rng, r, det, side: true });
+      }
       // 室内天花
       const yc = yk + Hk - 0.04;
       kit.mb('dark').quad([xsE[0], yc, zBE], [xsE[xsE.length - 1], yc, zBE], [xsE[xsE.length - 1], yc, zFE], [xsE[0], yc, zFE], null, [0.5, 0, 0, 0]);
       if (eIn > 0.3) {
         // 门窗上槛到额枋之间的走马板
-        const red = kit.mb('red');
+        const red = kit.mb(kit.woodKey || 'red');
         for (const [z, f] of [[zFE, 1], [zBE, -1]]) {
           if (f > 0) red.quad([xsE[0], facTop, z], [xsE[xsE.length - 1], facTop, z], [xsE[xsE.length - 1], yk + Hk, z], [xsE[0], yk + Hk, z], null, [0.3, 0, 0, 0]);
           else red.quad([xsE[xsE.length - 1], facTop, z], [xsE[0], facTop, z], [xsE[0], yk + Hk, z], [xsE[xsE.length - 1], yk + Hk, z], null, [0.3, 0, 0, 0]);
@@ -234,11 +243,14 @@ export function buildTower(o = {}) {
     const runs = bayRuns(xs, zF, zB);
     const openRing = (k === 0 && lower !== 'closed') || (k > 0 && eIn > 0.3);
     if (openRing) {
+      const bayIdx = { front: 0, back: 0, left: 0, right: 0 };
       for (const R of runs) {
         const xa = R.a + r * 0.9, xb = R.b - r * 0.9;
-        if (wantGL && det > 0.2) guaLuo(kit, xa, xb, yBeamBot, R.z, { matrix: R.m, h: clamp(Hk * 0.1, 0.3, 0.45), pattern: o.guaLuoPattern || 'bujin', color: colColor === 'green' ? 'green' : 'green', accent: 'gold', detail: det, lod });
+        // bayRuns 的顺序：front/back 自 -x 起交替，left/right 自后向前交替（back 的局部 a..b 已翻转，序号按世界 -x 起）
+        const bi = bayIdx[R.side]++;
+        if (wantGL && det > 0.2) guaLuo(kit, xa, xb, yBeamBot, R.z, { matrix: R.m, h: clamp(Hk * 0.1, 0.3, 0.45), pattern: o.guaLuoPattern || 'bujin', color: colColor === 'wood' ? 'wood' : 'green', accent: colColor === 'wood' ? 'wood' : 'gold', detail: det, lod });
         const entry = R.isMid && (R.side === 'front' || (R.side === 'back' && k === 0 && lower === 'open'));
-        if (k === 0 && seats && !entry) zuoDeng(kit, xa, xb, yk, R.z, { matrix: R.m, inward: R.inward, color: 'green', top: colColor === 'green' ? 'green' : 'red', detail: det, lod });
+        if (k === 0 && seats && !entry && !seatSkipped(R.side, bi)) zuoDeng(kit, xa, xb, yk, R.z, { matrix: R.m, inward: R.inward, color: colColor === 'wood' ? 'wood' : 'green', top: colColor === 'green' || colColor === 'wood' ? colColor : 'red', detail: det, lod });
         if (k > 0 && !entry) woodRailing(kit, [[xa, yk, R.z], [xb, yk, R.z]].map((p) => { const v = new THREE.Vector3(...p).applyMatrix4(R.m); return [v.x, v.y, v.z]; }), { ...bal, endPosts: false, detail: det, lod });
       }
     }
@@ -395,7 +407,8 @@ function buildPolyTower(o) {
   const seats = o.seats ?? (lower === 'open');
   const spec = tileSpec(o.tiles || 'grey');
   const beastN = o.beasts ?? (spec.field === 'grey' && dg === 'none' ? 0 : BEASTS[dg] ?? 3);
-  const leafRect = atlasRect('leaf', (o.lattice === 'green' ? 4 : 0) + (o.leafPattern ?? Math.floor(rng.random() * 4)), 2);
+  const latBase = joineryColors(kit, o, paint);   // 第 2 轮（大观园）：边上的子 kit 复制同样的 leafKey / woodKey
+  const leafRect = atlasRect('leaf', latBase + (o.leafPattern ?? Math.floor(rng.random() * 4)), 2);
   const doorsOf = (k) => {
     const base = k === 0 ? { front: 'doors', back: 'windows', sides: 'windows' } : { front: 'doors', back: 'windows', sides: 'windows' };
     const d = Array.isArray(o.doors) ? o.doors[k] : (k === 0 ? o.doors : null);
@@ -411,7 +424,7 @@ function buildPolyTower(o) {
     const cache = new Map();
     for (let i = 0; i < N; i++) {
       const role = isFrontEdge(i) ? 'front' : isBackEdge(i) ? 'back' : 'side';
-      if (!cache.has(role)) { const sk = new Kit('edge', { tileKey: kit.tileKey }); fn(sk, role); cache.set(role, sk); }
+      if (!cache.has(role)) { const sk = new Kit('edge', { tileKey: kit.tileKey }); sk.leafKey = kit.leafKey; sk.woodKey = kit.woodKey; sk.wallMat = kit.wallMat; fn(sk, role); cache.set(role, sk); }
       kit.absorb(cache.get(role), edgeRot(i));
     }
   };

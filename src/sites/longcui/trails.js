@@ -35,7 +35,7 @@ export function buildTrails(engine, X, reg) {
   const run = (name, a, b, ya, yb, seed) => {
     if (!a || !b) return;
     const line = findTrail(engine, a, b, { ignoreTags: IGNORE, slopeK: 24, maxSlope: 0.6 });
-    const r = stoneTrail(engine, X, line, { seed: 'longcui-trail-' + seed, y0: ya, y1: yb, width: 1.5 });
+    const r = stoneTrail(engine, X, line, { seed: 'longcui-trail-' + seed, y0: ya, y1: yb, width: 1.2, rise: 0.18 });
     trails.push({ name, from: a, to: b, pts: r.pts, steps: r.steps, length: Math.round(r.length) });
   };
   const T = reg.tubi, J = reg.aojing, H = reg.jiayin;

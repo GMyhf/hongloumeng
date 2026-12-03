@@ -48,7 +48,11 @@ export function worley3(x, y, z, s, out) {
  * @param {{min:number[], max:number[], cell:number, smooth?:number, project?:number, aoDist?:number, keep?:number}} o
  */
 export function meshRock(sdf, o) {
-  const geo = meshSDF(sdf, { min: o.min, max: o.max, cell: o.cell, smooth: o.smooth ?? 1, project: o.project ?? 1, bandScale: o.bandScale ?? 1.6 });
+  // 第 2 轮（terrain-water）：把采样网格的格数凑成块大小（8）的整数倍。sculpt/mesher.js 在格数不是 8 的倍数时，
+  // 最后一排块越出网格，cellKey 串到下一行/列，生成横贯整个包围盒的长三角形（翠嶂洞里的"横管""薄片"、平切面）。
+  const B = 8, h = o.cell;
+  const max = o.max.map((v, i) => o.min[i] + (Math.max(1, Math.ceil((v - o.min[i]) / h / B)) * B - 0.01) * h);
+  const geo = meshSDF(sdf, { min: o.min, max, cell: o.cell, smooth: o.smooth ?? 1, project: o.project ?? 1, bandScale: o.bandScale ?? 1.6 });
   const g = keepLargest(geo, o.keep ?? 0.04);
   cavityAO(g, sdf, o.aoDist ?? o.cell * 6);
   g.computeBoundingBox();

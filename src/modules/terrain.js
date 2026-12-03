@@ -106,6 +106,13 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
   const trails = buildTrails();
   for (const t of trails) engine.footprints.addPath(t, 1.3, 'trail');
   for (const p of paths) engine.footprints.addPath(p.pts, p.width / 2 + 0.3, 'trail');
+  // 第 2 轮：芦雪庵"穿芦度苇"去径（只登记路线与占地；踏石 / 木栈由景区代理做）
+  const luxuePath = {
+    name: HF.LUXUE_PATH.name, width: HF.LUXUE_PATH.width,
+    pts: HF.LUXUE_PATH.pts.map(([x, z]) => [+x.toFixed(2), +HF.heightAt(x, z).toFixed(3), +z.toFixed(2)]),
+  };
+  luxuePath.wet = luxuePath.pts.map(([x, , z]) => (HF.waterSDF(x, z) < 0.2 ? 1 : 0));
+  engine.footprints.addPath(HF.LUXUE_PATH.pts, HF.LUXUE_PATH.width / 2 + 0.2, 'luxue-path');
   const ts = performance.now();
 
   // 园外：京城府邸与民居的灰瓦屋顶海
@@ -132,6 +139,16 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
     hills: L.HILLS.map(([x, z, r, h]) => ({ center: [x, z], top: HF.heightAt(x, z), radius: r, height: h })),
     /** 叠山陡坎：[{ name, pts:[{x,z,nx,nz}…]（坎脚线，n 朝外）, yF 坎脚高, H 坎高, az }]（rockery 沿此垒黄石峭壁） */
     scarps: HF.scarpLines(),
+    /** 第 2 轮：过水点（桥位，桥由景区代理做）：{ beixi: { name, center, a 西岸桥头, b 东岸桥头, heading a→b 罗盘角, water 水面宽, span } }。
+     *  园路（paths）已接到 a、b 两头。 */
+    crossings: HF.CROSSINGS,
+    /** 第 2 轮：芦雪庵"穿芦度苇"去径：{ name, width, pts:[[x, 地面y, z]…]（约 0.8 m 间距，自芦雪庵前河滩到大池北岸）, wet:[0|1 每点，1 = 水中，做踏石/木栈] }；
+     *  过水段溪床已抬到常水位下约 0.18 m；占地 tag 'luxue-path'（水生植物、芦苇按占地让开） */
+    luxuePath,
+    /** 第 2 轮：山顶平台（layout.PLATEAUS，凸碧山庄）：[{ name, c, half, top, r }] */
+    plateaus: L.PLATEAUS || [],
+    /** 第 2 轮：浅沟（layout.DITCHES 解析后的世界折线）：[{ name, pts, width, depth }]；heightfield.ditchAt(x,z) 给下挖量 */
+    ditches: HF.DITCHES.map((D) => ({ name: D.name, pts: D.pts, width: D.width, depth: D.depth })),
     /** 各景区台地地坪（layout.SITES 的 key → { center, level }） */
     sites: Object.fromEntries(Object.entries(L.SITES).map(([k, st]) => [k, { center: st.center, level: HF.heightAt(st.center[0], st.center[1]) }])),
   };

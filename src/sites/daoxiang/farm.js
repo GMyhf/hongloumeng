@@ -210,3 +210,36 @@ export function wineBanner(engine, kit, base, tip, o = {}) {
   engine.add(mesh, { castShadow: true, receiveShadow: true });
   return mesh;
 }
+
+/**
+ * 第 2 轮（sites）：茅屋的土台 / 毛石台基（稻香村"数楹茅屋"、芦雪庵"茅檐土壁"——村居不用青石阶条）。
+ * 写在建筑 g 的局部坐标里（g 已 placeOnSite，台面 = g 的原点高度；g 用 platform.height 0 建）：
+ * 毛石台帮（材质 'tiger' 乱石虎皮）自地下 0.4 m 砌到台面下 6 cm，顶上一层夯土台面（'mud'），台前两三级毛石踏步。
+ * hw/hd：台基半宽 / 半深；h：台高；o.steps：踏步宽（0 = 不出踏步）；o.yWorld：台面世界高（黄泥返潮用）。
+ */
+export function earthPlatform(kit, g, hw, hd, h, o = {}) {
+  g.updateMatrixWorld(true);
+  const M = g.matrixWorld;
+  const yW = o.yWorld ?? g.position.y;
+  const st = kit.mb('tiger'), mud = kit.mb('mud');
+  st.push(); st.apply(M);
+  box(st, [-hw, -h - 0.4, -hd], [hw, -0.06, hd], { aux: [0.25, 0.35, 0.4, 0], faces: { top: false, bottom: false } });
+  // 台帮外几块略凸出的大块毛石（角石），打破直棱
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const x0 = sx > 0 ? hw - 0.5 : -hw - 0.05, x1 = sx > 0 ? hw + 0.05 : -hw + 0.5;
+    const z0 = sz > 0 ? hd - 0.5 : -hd - 0.05, z1 = sz > 0 ? hd + 0.05 : -hd + 0.5;
+    box(st, [x0, -h - 0.2, z0], [x1, -0.1, z1], { aux: [0.3, 0.4, 0.5, 0] });
+  }
+  const sw = o.steps ?? 1.6;
+  if (sw > 0) {
+    const n = Math.max(2, Math.round(h / 0.16)), rise = h / n;
+    for (let i = 0; i < n - 1; i++) {
+      const y1 = -(i + 1) * rise, z0 = hd + i * 0.34, jw = (i % 2 ? 0.08 : -0.06);
+      box(st, [-sw / 2 + jw, -h - 0.25, z0], [sw / 2 + jw, y1, z0 + 0.36], { aux: [0.3, 0.45, 0.6, 0] });
+    }
+  }
+  st.pop();
+  mud.push(); mud.apply(M);
+  box(mud, [-hw - 0.02, -0.09, -hd - 0.02], [hw + 0.02, 0.0, hd + 0.02], { aux: [0.35, 0, yW - h, 0], faces: { bottom: false } });
+  mud.pop();
+}

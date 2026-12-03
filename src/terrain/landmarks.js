@@ -1,20 +1,24 @@
-// 园外远景：京城府邸与民居的灰瓦屋顶海（大观园四面皆是城市）。
-// 替换 yuanmingyuan 的 terrain/landmarks.js（万寿山、玉泉山地标剪影）；Bucket 思路沿用其做法。
+// 园外远景：京城四合院的灰瓦屋顶海、内城城墙与城楼、钟鼓楼。
+// 替换 yuanmingyuan 的 terrain/landmarks.js（万寿山、玉泉山地标剪影）。第 2 轮 city 代理重写。
 //
-// 街坊网格与园墙对齐：东西 70 m × 南北 48 m 一坊，坊间胡同约 7 m，每隔几坊一条大街。
-// 每坊分 2–3 个四合院：北房（正房）、倒座房、东西厢房，硬山灰瓦两坡顶；
-// 荣国府、宁国府、会芳园范围（layout.MANSIONS）内是大一号的府邸殿堂或园林（会芳园只种树、不盖房）。
-// 每座房子十几个三角形，按 400 m 分块成网格（视锥剔除），不投影；颜色用真实反照率（灰瓦约 0.1）。
+// 平面（city-plan.js）：东西 70 m × 南北 48 m 一坊，坊间胡同约 7 m，每 5 坊一条南北大街、每 6 坊一条东西大街；
+// 每坊 2–3 户四合院：北房（正房，硬山带正脊或卷棚）、倒座房、东西厢房，户与户之间、临胡同一面有院墙，
+// 院中多有槐、榆、枣（ART_BIBLE"园外：京城四合院院中的槐、榆、枣树"）；临大街的一面是两层铺面房。
+// 荣国府、宁国府、会芳园、园门前空场与夹道由 sites/mansions 负责（这里让开 plan.ESTATE_RECTS）。
+// 城墙（高 11.5 m、外有护城河）与城楼（重檐歇山两层）、四角角楼、钟楼鼓楼是远景剪影：arch-cn lod 'far'。
+//
+// LOD（按镜头可见距离 shotView）：< 700 m 屋脊、院墙、铺面楼都画；更远只画两坡屋面与山墙；
+// 镜头都看不到的坊只画屋面（自由机位兜底）。全部不投影；颜色是线性反照率（灰瓦 0.065–0.12）。
 //   buildLandmarks(engine) → { group, tris }
-//   cityOccupied(x, z, pad) → 该点是否压在房屋上（vegetation 在园外种树时查询，不登记上万个占地矩形）
-// 第 2 轮"园墙与府邸远景"代理可以整体替换成更细的版本（registry.terrain.landmarks）。
+//   cityOccupied(x, z, pad) → 该点是否压在房屋上（vegetation 在园外种树时查询；含府邸房屋）
 import * as THREE from 'three';
-import * as L from '../world/layout.js';
+import * as ARCH from '../arch-cn/index.js';
 import { heightAt, gardenSD } from '../world/heightfield.js';
+import { inEstate, mansionOccupied } from '../sites/mansions/plan.js';
+import * as CP from './city-plan.js';
+import { Buf, cityMaterial, house, wallSeg, crown, ROOF_TONES, WALL_GREY, WALL_PLASTER } from './city-geom.js';
 
-const BW = 70, BD = 48;                       // 街坊尺寸
-const OX = -L.GARDEN.half[0] + L.GARDEN.center[0], OZ = -L.GARDEN.half[1] + L.GARDEN.center[1]; // 网格原点与园墙对齐
-const LANE = 3.5, STREET = 8;                 // 坊内退让（胡同半宽）、大街半宽
+const { BW, BD, OX, OZ } = CP;
 
 function hash2(i, j, s = 0) {
   let h = (i * 374761393 + j * 668265263 + s * 2147483647) | 0;
@@ -22,137 +26,317 @@ function hash2(i, j, s = 0) {
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
 }
-function inRect(x, z, r, m = 0) { return Math.abs(x - r[0]) < r[2] + m && Math.abs(z - r[1]) < r[3] + m; }
-function mansionAt(x, z) {
-  for (const [k, M] of Object.entries(L.MANSIONS || {})) if (inRect(x, z, M.rect)) return k;
-  return null;
-}
+const glslHash12 = CP.glslHash12;   // 与 GLSL cgHash12 一致（city-ground.js 用它决定空坊、南北小巷）
+const inRect = (x, z, r) => x > r[0] && x < r[2] && z > r[1] && z < r[3];
 
-/** 一坊里的房屋：[{ x, z, w, d, h, ridgeX（脊沿 x）, kind }]（确定性） */
+/** 一坊里的房屋与院墙（确定性）：{ houses:[{ x, z, w, d, h, ridgeX, roof, tone, unit }], walls:[[x0,z0,x1,z1,h]], yards:[[x,z,w,d,unit]] } */
 const CACHE = new Map();
 export function blockHouses(bi, bj) {
   const key = bi * 100003 + bj;
   if (CACHE.has(key)) return CACHE.get(key);
-  const out = [];
-  CACHE.set(key, out);
+  const res = { houses: [], walls: [], yards: [] };
+  CACHE.set(key, res);
   const x0 = OX + bi * BW, z0 = OZ + bj * BD;
-  const cx = x0 + BW / 2, cz = z0 + BD / 2;
-  const mx = bi % 5 === 0 ? STREET : LANE, mz = bj % 6 === 0 ? STREET : LANE;
-  const ax = x0 + mx, bx = x0 + BW - LANE, az = z0 + mz, bz = z0 + BD - LANE;
+  const ax = x0 + CP.halfX(bi, bj), bx = x0 + BW - CP.halfX(bi + 1, bj), az = z0 + CP.halfZ(bj), bz = z0 + BD - CP.halfZ(bj + 1);
+  const cx = (ax + bx) / 2, cz = (az + bz) / 2;
+  if (!CP.insideWall(cx, cz, -30)) return res;
+  if (inRect(cx, cz, CP.PLAZA)) return res;
+  // 空坊（菜园、空场、小寺的树林；与 city-ground.js 同一哈希）
+  if (glslHash12(bi * 1.31 + 7.7, bj * 1.31 + 7.7) <= 0.1) {
+    if (!inEstate(cx, cz, 30) && gardenSD(cx, cz) > 30) res.empty = [ax, az, bx, bz];
+    return res;
+  }
   const W = bx - ax, D = bz - az;
-  const ms = mansionAt(cx, cz);
   const h = hash2(bi, bj, 1);
-  if (ms === 'huifang') return out;                 // 会芳园：园林（地形着色 + 树）
-  if (!ms && h < 0.1) return out;                   // 空地、小园、寺庙空院
-  const push = (x, z, w, d, hh, ridgeX, kind = 'house') => {
-    if (gardenSD(x, z) < Math.hypot(w, d) / 2 + 6) return;  // 离园墙至少 6 m（夹道）
-    out.push({ x, z, w, d, h: hh, ridgeX, kind, t: hash2(Math.round(x * 3), Math.round(z * 3), 7) });
+  const ok = (x, z, w, d) => gardenSD(x, z) >= Math.hypot(w, d) / 2 + 6 && !inEstate(x, z, Math.hypot(w, d) / 2 + 2) && CP.insideWall(x, z, -10);
+  const push = (u, x, z, w, d, hh, ridgeX, roof, tone, extra) => {
+    if (!ok(x, z, w, d)) return false;
+    res.houses.push({ x, z, w, d, h: hh, ridgeX, roof, tone, unit: u, ...extra });
+    return true;
   };
-  if (ms) {
-    // 府邸：每坊一进大院——正殿（五间，进深 11 m）+ 东西配房 + 南面过厅
-    push(cx, az + 7, W * 0.62, 11, 4.6, true, 'hall');
-    push(ax + 4, cz + 3, 7, D * 0.42, 3.6, false);
-    push(bx - 4, cz + 3, 7, D * 0.42, 3.6, false);
-    push(cx, bz - 4.5, W * 0.5, 7, 3.8, true);
-    return out;
+  // 寺庙（约 3%）：山门、正殿（悬山，高大）、两庑，红墙
+  if (h > 0.97 && !inEstate(cx, cz, 40) && gardenSD(cx, cz) > 40) {
+    const u = bi * 7 + bj * 100003, t = ROOF_TONES[0];
+    const RED = [0.19, 0.06, 0.04];
+    push(u, (ax + bx) / 2, az + 9, Math.min(26, W * 0.5), 14, 6.2, true, 'xuan', t, { wall: RED });
+    push(u, (ax + bx) / 2, bz - 4, 13, 7, 4.2, true, 'ying', t, { wall: RED });
+    push(u, ax + 5, (az + bz) / 2 + 3, 6, D * 0.4, 3.4, false, 'ying', t, { wall: RED });
+    push(u, bx - 5, (az + bz) / 2 + 3, 6, D * 0.4, 3.4, false, 'ying', t, { wall: RED });
+    res.temple = { wall: RED, rect: [ax + 0.5, az + 0.5, bx - 0.5, bz - 0.5] };
+    res.yards.push([(ax + bx) / 2 - 8, (az + bz) / 2 + 3, 6, 8, u], [(ax + bx) / 2 + 8, (az + bz) / 2 + 3, 6, 8, u + 1]);
+    return res;
   }
+  // 户的划分：2–3 户，宽窄不等
   const n = h < 0.45 ? 3 : 2;
-  const uw = W / n;
+  const wts = []; for (let k = 0; k < n; k++) wts.push(0.7 + 0.6 * hash2(bi, bj * 5 + k, 2));
+  const wsum = wts.reduce((a, b) => a + b, 0);
+  let ux = ax;
   for (let k = 0; k < n; k++) {
-    const ux = ax + uw * k, ucx = ux + uw / 2;
-    const r = hash2(bi * 7 + k, bj, 3);
-    const s = 0.92 + 0.12 * r;
-    push(ucx, az + 3.8, (uw - 2.5) * s, 7.2, 3.4 + 0.5 * r, true);                 // 北房
-    push(ucx, bz - 3.0, (uw - 3) * s, 5.6, 3.0, true);                             // 倒座
+    const uw = (W * wts[k]) / wsum, ucx = ux + uw / 2;
+    const r = hash2(bi * 7 + k, bj, 3), r2 = hash2(bi * 7 + k, bj, 4), r3 = hash2(bi * 7 + k, bj, 5), r4 = hash2(bi * 7 + k, bj, 6);
+    const u = bi * 7 + k + bj * 100003;
+    // 户的屋瓦色调（同一户相近，户与户之间深浅不同）
+    const ti = Math.min(ROOF_TONES.length - 1, Math.floor(r2 * ROOF_TONES.length));
+    const base = ROOF_TONES[ti];
+    const tone = (j) => base.map((v) => v * (0.9 + 0.2 * hash2(u, j, 9)));
+    const rich = r3 > 0.8;                  // 大户：北房更高更深，两侧耳房，前院一道垂花门墙
+    // 北房（正房）：三到五间，两侧耳房（户宽时）
+    const northRoof = r < 0.7 ? 'ying' : 'juan';
+    const nd = (rich ? 8.4 : 6.6 + 1.2 * r4), nh = (rich ? 4.2 : 3.3) + 0.5 * r;
+    const mainW = Math.min(uw - 2.2, (rich ? 17 : 10.5 + 4 * r4));
+    const nz = az + nd / 2 + 0.4 + 1.2 * hash2(u, 1, 12);
+    const placedN = push(u, ucx, nz, mainW, nd, nh, true, northRoof, tone(0));
+    const earW = (uw - 2.2 - mainW) / 2;
+    if (earW > 3) for (const sx of [-1, 1]) push(u, ucx + sx * (mainW / 2 + earW / 2 + 0.1), nz - 0.4, earW - 0.2, nd - 1.6, nh - 0.7, true, 'ying', tone(4));
+    // 倒座（临胡同）+ 东南角门楼
+    const dw = (uw - 3) * (0.9 + 0.1 * r);
+    push(u, ucx - 1.2, bz - 3.0, dw - 2.6, 5.4, 3.0, true, 'ying', tone(1));
+    push(u, ucx - 1.2 + dw / 2 + 0.2, bz - 3.2, 2.8, 6.0, 3.5, true, 'ying', tone(5));
+    // 厢房（偶有缺一侧、长短不一）
+    const wingRoof = r2 < 0.5 ? 'ying' : 'juan';
+    const wd = D * (0.28 + 0.12 * r4), wz = nz + nd / 2 + wd / 2 + 1.5 + 2 * hash2(u, 2, 13);
     if (uw > 18) {
-      push(ux + 3.2, cz + 1, 5.2, D * 0.36, 3.0, false);                            // 西厢
-      push(ux + uw - 3.2, cz + 1, 5.2, D * 0.36, 3.0, false);                       // 东厢
-    } else if (r > 0.5) push(ux + uw - 3.0, cz + 1, 4.8, D * 0.34, 2.9, false);
+      if (hash2(u, 3, 14) > 0.12) push(u, ux + 3.2, wz, 5.0 + r, wd, 3.0, false, wingRoof, tone(2));
+      if (hash2(u, 4, 15) > 0.12) push(u, ux + uw - 3.2, wz, 5.0 + r, wd, 3.0, false, wingRoof, tone(3));
+    } else if (r > 0.45) push(u, ux + uw - 3.0, wz, 4.8, wd * 0.9, 2.9, false, wingRoof, tone(2));
+    ux += uw;
+    if (!placedN) continue;
+    // 院墙：户与户之间（东侧）；大户的垂花门一道
+    const wallOk = (x0, z0, x1, z1) => [[x0, z0], [x1, z1], [(x0 + x1) / 2, (z0 + z1) / 2]].every(([x, z]) => !inEstate(x, z, 1) && gardenSD(x, z) > 4);
+    if (k < n - 1 && wallOk(ux, az + 0.5, ux, bz - 0.5)) res.walls.push([ux, az + 0.5, ux, bz - 0.5, 2.8]);
+    if (rich && wallOk(ux - uw + 1.2, bz - 9, ux - 1.2, bz - 9)) res.walls.push([ux - uw + 1.2, bz - 9, ux - 1.2, bz - 9, 2.6]);
+    res.yards.push([ucx, (wz + nz) / 2 + 2, Math.max(3, uw - 12), D * 0.3, u]);
   }
-  return out;
+  // 临南北大街的一面：两层铺面房（坊西缘，脊沿 z）
+  if (CP.streetX(bi) && h > 0.25) {
+    const nShops = 3 + Math.floor(h * 3);
+    const len = D / nShops;
+    for (let k = 0; k < nShops; k++) {
+      const zc = az + len * (k + 0.5), rr = hash2(bi, bj * 13 + k, 11);
+      if (rr < 0.3) continue;
+      const x = ax - 0.5, w = 6.5, d = len - 0.8;
+      if (!ok(x, zc, w, d)) continue;
+      // 与院内厢房错开：铺面房贴着坊缘，进深 6.5 m
+      res.houses.push({ x: x + w / 2 - 2.6, z: zc, w, d, h: 5.6 + 1.2 * rr, ridgeX: false, roof: 'ying', tone: ROOF_TONES[Math.floor(rr * 3)], unit: -1, shop: true });
+    }
+  }
+  return res;
 }
 
-/** 点是否压在园外房屋上（pad = 额外外扩，米） */
+/** 点是否压在园外房屋上（pad = 额外外扩，米）；含府邸房屋 */
 export function cityOccupied(x, z, pad = 0) {
   if (gardenSD(x, z) < 0) return false;
+  if (mansionOccupied(x, z, pad)) return true;
   const bi = Math.floor((x - OX) / BW), bj = Math.floor((z - OZ) / BD);
-  for (const H of blockHouses(bi, bj)) if (Math.abs(x - H.x) < H.w / 2 + pad && Math.abs(z - H.z) < H.d / 2 + pad) return true;
+  for (const H of blockHouses(bi, bj).houses) if (Math.abs(x - H.x) < H.w / 2 + pad && Math.abs(z - H.z) < H.d / 2 + pad) return true;
   return false;
 }
 
-// ------------------------------------------------------------------ 几何
-const ROOF = [0.095, 0.097, 0.10], WALL = [0.17, 0.168, 0.16], HALL_ROOF = [0.09, 0.092, 0.095];
-class Buf {
-  constructor() { this.p = []; this.c = []; }
-  tri(a, b, c, col) { this.p.push(...a, ...b, ...c); for (let i = 0; i < 3; i++) this.c.push(...col); }
-  quad(a, b, c, d, col) { this.tri(a, b, c, col); this.tri(a, c, d, col); }
+// ------------------------------------------------------------------ 城墙
+const WALL_C = [0.155, 0.152, 0.145], WALL_TOP = [0.12, 0.118, 0.112];
+/** 城墙一面：梯形断面（外侧收分）+ 外侧垛墙；outN 指向城外 */
+function cityWallRun(B, x0, z0, x1, z1, outN, y) {
+  const W = CP.WALL;
+  const L = Math.hypot(x1 - x0, z1 - z0), tx = (x1 - x0) / L, tz = (z1 - z0) / L;
+  const [nx, nz] = outN;
+  const P = (s, o, yy) => [x0 + tx * s + nx * o, y + yy, z0 + tz * s + nz * o];
+  const OUT = [nx, 0, nz], IN = [-nx, 0, -nz], UP = [0, 1, 0];
+  const hb = W.base / 2, H = W.h, step = 150;
+  for (let s = 0; s < L; s += step) {
+    const e = Math.min(L, s + step);
+    B.quadO(P(s, hb, -1), P(e, hb, -1), P(e, hb - 0.8, H), P(s, hb - 0.8, H), WALL_C, OUT);
+    B.quadO(P(s, -hb, -1), P(e, -hb, -1), P(e, -hb + 0.5, H - 0.4), P(s, -hb + 0.5, H - 0.4), WALL_C.map((v) => v * 0.92), IN);
+    B.quadO(P(s, hb - 0.8, H), P(e, hb - 0.8, H), P(e, -hb + 0.5, H - 0.4), P(s, -hb + 0.5, H - 0.4), WALL_TOP, UP);
+    // 垛墙（外侧，高 1.8 m，厚 0.6 m）
+    B.quadO(P(s, hb - 0.8, H), P(e, hb - 0.8, H), P(e, hb - 0.8, H + 1.8), P(s, hb - 0.8, H + 1.8), WALL_C.map((v) => v * 0.95), OUT);
+    B.quadO(P(s, hb - 1.4, H), P(e, hb - 1.4, H), P(e, hb - 1.4, H + 1.8), P(s, hb - 1.4, H + 1.8), WALL_C.map((v) => v * 0.85), IN);
+    B.quadO(P(s, hb - 0.8, H + 1.8), P(e, hb - 0.8, H + 1.8), P(e, hb - 1.4, H + 1.8), P(s, hb - 1.4, H + 1.8), WALL_TOP, UP);
+  }
 }
-/** 硬山两坡房：墙身（四面）+ 两坡屋面 + 山墙三角。ridgeX：脊沿 x 方向 */
-function house(B, H, y) {
-  const j = 0.86 + 0.28 * H.t;
-  const roofC = (H.kind === 'hall' ? HALL_ROOF : ROOF).map((v) => v * j);
-  const wallC = WALL.map((v) => v * (0.9 + 0.2 * H.t));
-  const w = H.w, d = H.d;
-  const rx = H.ridgeX;
-  // 局部：沿脊方向长 a，跨度 b
-  const a = rx ? w : d, b = rx ? d : w;
-  // 脊沿 z 时把局部 (u, v) 旋转 90°（真旋转，不是镜像，保持三角形绕向）
-  const P = (u, yy, v) => (rx ? [H.x + u, y + yy, H.z + v] : [H.x - v, y + yy, H.z + u]);
-  const hw = a / 2, hb = b / 2, wh = H.h, rise = b * 0.36, o = 0.6;
-  // 墙身（不画底面）
-  const q = (u0, v0, u1, v1) => B.quad(P(u0, 0, v0), P(u1, 0, v1), P(u1, wh, v1), P(u0, wh, v0), wallC);
-  q(-hw, hb, hw, hb); q(hw, -hb, -hw, -hb); q(hw, hb, hw, -hb); q(-hw, -hb, -hw, hb);
-  // 屋面两坡（出檐 o）
-  B.quad(P(-hw - 0.15, wh - 0.25, hb + o), P(hw + 0.15, wh - 0.25, hb + o), P(hw + 0.15, wh + rise, 0), P(-hw - 0.15, wh + rise, 0), roofC);
-  B.quad(P(hw + 0.15, wh - 0.25, -hb - o), P(-hw - 0.15, wh - 0.25, -hb - o), P(-hw - 0.15, wh + rise, 0), P(hw + 0.15, wh + rise, 0), roofC);
-  // 山墙
-  B.tri(P(hw, wh, hb), P(hw, wh, -hb), P(hw, wh + rise, 0), wallC);
-  B.tri(P(-hw, wh, -hb), P(-hw, wh, hb), P(-hw, wh + rise, 0), wallC);
+/** 实心砖台（城台、钟楼身）：四面 + 顶 */
+function brickBlock(B, cx, cz, hw, hd, y0, y1, col, rotY = 0) {
+  const c = Math.cos(rotY), s = Math.sin(rotY);
+  const P = (u, yy, v) => [cx + u * c + v * s, yy, cz - u * s + v * c];
+  const D = (u, v) => [u * c + v * s, 0, -u * s + v * c];
+  const k = (m) => col.map((v) => v * m);
+  B.quadO(P(-hw, y0, hd), P(hw, y0, hd), P(hw, y1, hd), P(-hw, y1, hd), k(1), D(0, 1));
+  B.quadO(P(hw, y0, -hd), P(-hw, y0, -hd), P(-hw, y1, -hd), P(hw, y1, -hd), k(0.95), D(0, -1));
+  B.quadO(P(hw, y0, hd), P(hw, y0, -hd), P(hw, y1, -hd), P(hw, y1, hd), k(0.9), D(1, 0));
+  B.quadO(P(-hw, y0, -hd), P(-hw, y0, hd), P(-hw, y1, hd), P(-hw, y1, -hd), k(0.9), D(-1, 0));
+  B.quadO(P(-hw, y1, hd), P(hw, y1, hd), P(hw, y1, -hd), P(-hw, y1, -hd), k(0.8), [0, 1, 0]);
+}
+/** 门洞（暗色贴面，略凸出墙面） */
+function archDoor(B, cx, cz, rotY, off, w, h, y) {
+  const c = Math.cos(rotY), s = Math.sin(rotY);
+  const P = (u, yy, v) => [cx + u * c + v * s, y + yy, cz - u * s + v * c];
+  const dir = [s, 0, c];
+  const dark = [0.02, 0.02, 0.02];
+  B.quadO(P(-w / 2, 0, off), P(w / 2, 0, off), P(w / 2, h, off), P(-w / 2, h, off), dark, dir);
+  B.triO(P(-w / 2, h, off), P(w / 2, h, off), P(0, h + w * 0.45, off), dark, dir);
 }
 
+function cityWalls(engine, B, archGroups) {
+  const W = CP.WALL;
+  const y = 0.9;
+  const C = [[W.x0, W.z0], [W.x1, W.z0], [W.x1, W.z1], [W.x0, W.z1]];
+  // 每面墙在城门处断开（城台另画）
+  const sides = [
+    { a: C[0], b: C[1], n: [0, -1] }, { a: C[1], b: C[2], n: [1, 0] }, { a: C[2], b: C[3], n: [0, 1] }, { a: C[3], b: C[0], n: [-1, 0] },
+  ];
+  for (const S of sides) {
+    // 墙中线向内收 base/2
+    const ia = [S.a[0] - S.n[0] * W.base / 2, S.a[1] - S.n[1] * W.base / 2], ib = [S.b[0] - S.n[0] * W.base / 2, S.b[1] - S.n[1] * W.base / 2];
+    const L = Math.hypot(ib[0] - ia[0], ib[1] - ia[1]);
+    const tx = (ib[0] - ia[0]) / L, tz = (ib[1] - ia[1]) / L;
+    const cuts = CP.GATES.filter((g) => Math.abs((g[0] - ia[0]) * S.n[0] + (g[1] - ia[1]) * S.n[1]) < W.base + 1)
+      .map((g) => (g[0] - ia[0]) * tx + (g[1] - ia[1]) * tz).sort((p, q) => p - q);
+    let s0 = 0;
+    for (const sc of [...cuts, L + 22]) {
+      const s1 = sc - 22;
+      if (s1 > s0 + 1) cityWallRun(B, ia[0] + tx * s0, ia[1] + tz * s0, ia[0] + tx * s1, ia[1] + tz * s1, S.n, y);
+      s0 = sc + 22;
+    }
+  }
+  // 城门：城台 + 门洞 + 城楼（重檐歇山两层，灰筒瓦绿剪边）
+  const towers = [];
+  for (const [gx, gz, hd] of CP.GATES) {
+    const n = [Math.sin((hd * Math.PI) / 180), -Math.cos((hd * Math.PI) / 180)];
+    const cx = gx - n[0] * W.base / 2, cz = gz - n[1] * W.base / 2;
+    const rotY = Math.PI - (hd * Math.PI) / 180;
+    brickBlock(B, cx, cz, 23, W.base / 2 + 3, y - 1, y + W.h + 1, WALL_C, rotY);
+    archDoor(B, cx, cz, rotY, W.base / 2 + 3.05, 6.5, 6.5, y);
+    archDoor(B, cx, cz, rotY + Math.PI, W.base / 2 + 3.05, 6.5, 6.5, y);
+    towers.push({ x: cx, z: cz, y: y + W.h + 1, heading: hd, kind: 'gate' });
+  }
+  for (const [x, z] of CP.CORNERS) {
+    const cx = x + (x < 0 ? W.base / 2 : -W.base / 2), cz = z + (z < 0 ? W.base / 2 : -W.base / 2);
+    brickBlock(B, cx, cz, 14, 14, y - 1, y + W.h + 0.5, WALL_C);
+    towers.push({ x: cx, z: cz, y: y + W.h + 0.5, heading: x < 0 ? (z < 0 ? 315 : 225) : (z < 0 ? 45 : 135), kind: 'corner' });
+  }
+  // 鼓楼：砖砌城台（三券门）上起两层重檐楼；钟楼：通体砖石，重檐歇山
+  const D = CP.DRUM, Bl = CP.BELL;
+  const yd = heightAt(D.x, D.z), yb = heightAt(Bl.x, Bl.z);
+  brickBlock(B, D.x, D.z, 28, 17, yd - 1, yd + 12, [0.17, 0.16, 0.15]);
+  for (const k of [-9, 0, 9]) archDoor(B, D.x + k, D.z, 0, 17.05, 5, 5.5, yd);
+  towers.push({ x: D.x, z: D.z, y: yd + 12, heading: 180, kind: 'drum' });
+  brickBlock(B, Bl.x, Bl.z, 17, 17, yb - 1, yb + 14, [0.17, 0.165, 0.155]);
+  brickBlock(B, Bl.x, Bl.z, 13, 13, yb + 14, yb + 26, [0.18, 0.172, 0.16]);
+  archDoor(B, Bl.x, Bl.z, 0, 17.05, 5, 6, yb);
+  archDoor(B, Bl.x, Bl.z, 0, 13.05, 3.5, 4.5, yb + 17);
+  towers.push({ x: Bl.x, z: Bl.z, y: yb + 26, heading: 180, kind: 'bell' });
+
+  let tris = 0;
+  for (const T of towers) {
+    const vd = CP.shotView(T.x, T.y + 10, T.z, 30);
+    const det = 0.3;
+    const rng = `city-${T.kind}-${Math.round(T.x)}-${Math.round(T.z)}`;
+    let g;
+    if (T.kind === 'gate') {
+      g = ARCH.buildTower({ storeys: 2, bays: [4.6, 4.4, 4.2, 4.0], depth: 14, heights: [6.2, 5.0], lower: 'gallery', roof: 'xieshan',
+        tiles: { field: 'grey', edge: 'green' }, painting: 'xuanzi', columnColor: 'red', platform: { height: 0.4, material: 'brick', steps: 'none' },
+        plaque: false, rng, detail: det, lod: 'far' });
+    } else if (T.kind === 'corner') {
+      g = ARCH.buildTower({ storeys: 2, bays: [4.2, 4.0], depth: 12, heights: [5.4, 4.4], lower: 'closed', roof: 'xieshan',
+        tiles: { field: 'grey', edge: 'green' }, painting: 'xuanzi', columnColor: 'red', platform: { height: 0.3, material: 'brick', steps: 'none' },
+        plaque: false, rng, detail: det, lod: 'far' });
+    } else if (T.kind === 'drum') {
+      g = ARCH.buildTower({ storeys: 2, bays: [5.2, 5.0, 4.8], depth: 16, heights: [7.0, 5.6], lower: 'gallery', roof: 'xieshan',
+        tiles: { field: 'grey', edge: 'green' }, painting: 'xuanzi', columnColor: 'red', platform: { height: 0.6, material: 'brick', steps: 'none' },
+        plaque: false, rng, detail: det, lod: 'far' });
+    } else {
+      g = ARCH.buildHall({ bays: [4.2, 3.4], depth: 13, columnHeight: 5.2, porch: 0, roof: 'xieshan', tiers: 2,
+        tiles: { field: 'grey', edge: 'green' }, painting: 'xuanzi', columnColor: 'red', platform: { height: 0.2, material: 'brick', steps: 'none' },
+        doors: { front: 'wall', back: 'wall', sides: 'wall' }, plaque: false, rng, detail: det, lod: 'far' });
+    }
+    ARCH.placeOnSite(engine, g, [T.x, T.y, T.z], T.heading, { footprint: false, slots: false });
+    g.userData.vd = vd;
+    archGroups.push(g);
+    tris += g.userData.triangles || 0;
+  }
+  return tris;
+}
+
+// ------------------------------------------------------------------ 构建
 /**
  * @param {Engine} engine
  * @returns {{ group: THREE.Group, tris: number }}
  */
 export function buildLandmarks(engine) {
   const t0 = performance.now();
-  const outer = L.FAR.city?.outer ?? 1600;
-  const G = L.GARDEN;
-  const i0 = Math.floor((G.center[0] - G.half[0] - outer - OX) / BW), i1 = Math.ceil((G.center[0] + G.half[0] + outer - OX) / BW);
-  const j0 = Math.floor((G.center[1] - G.half[1] - outer - OZ) / BD), j1 = Math.ceil((G.center[1] + G.half[1] + outer - OZ) / BD);
+  const Wl = CP.WALL;
+  const i0 = Math.floor((Wl.x0 - OX) / BW), i1 = Math.ceil((Wl.x1 - OX) / BW);
+  const j0 = Math.floor((Wl.z0 - OZ) / BD), j1 = Math.ceil((Wl.z1 - OZ) / BD);
   const TILE = 400, bufs = new Map();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
-  mat.name = 'cityRoofs';
-  let houses = 0;
+  const getB = (x, z) => { const tk = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; let B = bufs.get(tk); if (!B) bufs.set(tk, (B = new Buf())); return B; };
+  let houses = 0, crowns = 0, walls = 0;
+  const yardTree = [0.042, 0.06, 0.03];
   for (let bi = i0; bi <= i1; bi++) for (let bj = j0; bj <= j1; bj++) {
     const cx = OX + (bi + 0.5) * BW, cz = OZ + (bj + 0.5) * BD;
     const gs = gardenSD(cx, cz);
-    if (gs > outer || gs < -BD) continue;
-    // 越远越稀疏一点（城边的空地、菜园）
-    if (gs > outer * 0.6 && hash2(bi, bj, 9) < (gs - outer * 0.6) / (outer * 0.4) * 0.5) continue;
-    const list = blockHouses(bi, bj);
-    if (!list.length) continue;
-    const tk = `${Math.floor(cx / TILE)},${Math.floor(cz / TILE)}`;
-    let B = bufs.get(tk); if (!B) bufs.set(tk, (B = new Buf()));
+    if (gs < -BD) continue;
+    const blk = blockHouses(bi, bj);
+    if (!blk.houses.length && !blk.empty) continue;
+    const B = getB(cx, cz);
     const y = heightAt(cx, cz);
-    for (const H of list) { house(B, H, y); houses++; }
+    const vd = CP.shotView(cx, y + 4, cz, 45);
+    const near = vd < 700, seen = Number.isFinite(vd);
+    for (const H of blk.houses) {
+      house(B, { ...H, wall: H.wall || (H.shop ? WALL_PLASTER.map((v) => v * 0.7) : WALL_GREY), ridge: near && H.roof !== 'juan' }, y);
+      houses++;
+    }
+    if (near) for (const w of blk.walls) { wallSeg(B, w[0], w[1], w[2], w[3], y, w[4], 0.45, WALL_GREY, ROOF_TONES[1]); walls++; }
+    if (blk.temple && seen) {
+      const [x0, z0, x1, z1] = blk.temple.rect, C = blk.temple.wall, cap = ROOF_TONES[0];
+      wallSeg(B, x0, z0, x1, z0, y, 3.4, 0.6, C, cap); wallSeg(B, x1, z0, x1, z1, y, 3.4, 0.6, C, cap);
+      wallSeg(B, x1, z1, x0, z1, y, 3.4, 0.6, C, cap); wallSeg(B, x0, z1, x0, z0, y, 3.4, 0.6, C, cap);
+      walls += 4;
+    }
+    if (!seen || gs < 30) continue;
+    // 院中树（槐、榆、枣）；离园墙 30 m 内交给 vegetation 的真树
+    const tree = (u, k, x, z, rr) => {
+      const hh = rr * (1.4 + 0.5 * hash2(u, k, 25)), tint = 0.8 + 0.4 * hash2(u, k, 26);
+      crown(B, x, y + 1.8 + 1.6 * hash2(u, k, 27), z, rr, hh, [yardTree[0] * tint, yardTree[1] * tint, yardTree[2] * (0.75 + 0.5 * hash2(u, k, 28))], (i) => hash2(u * 31 + k, i, 29), vd < 600);
+      crowns++;
+    };
+    for (const [x, z, w, d, u] of blk.yards) {
+      const r = hash2(u, 1, 21);
+      if (r > 0.8) continue;
+      const nT = r < 0.2 ? 3 : r < 0.45 ? 2 : 1;
+      for (let k = 0; k < nT; k++) {
+        const tx = x + (hash2(u, k, 22) - 0.5) * Math.max(2, w), tz = z + (hash2(u, k, 23) - 0.5) * Math.max(2, d);
+        if (!inEstate(tx, tz, 4) && gardenSD(tx, tz) > 10) tree(u, k, tx, tz, 3.0 + 3.0 * hash2(u, k, 24));
+      }
+    }
+    // 空坊：成片的树（小寺、私家小园、菜园边的榆柳）
+    if (blk.empty) {
+      const [x0, z0, x1, z1] = blk.empty, u = bi * 7919 + bj * 104729;
+      const nT = 5 + Math.floor(hash2(u, 0, 30) * 9);
+      for (let k = 0; k < nT; k++) tree(u, k, x0 + 3 + (x1 - x0 - 6) * hash2(u, k, 31), z0 + 3 + (z1 - z0 - 6) * hash2(u, k, 32), 3.5 + 3.0 * hash2(u, k, 33));
+    }
+    // 胡同里的行道树（坊南侧胡同，零星）
+    const u0 = bi * 31 + bj * 7717;
+    const lx = OX + bi * BW + BW * (0.15 + 0.7 * hash2(u0, 1, 41)), lz = OZ + (bj + 1) * BD - 1.8;
+    if (hash2(u0, 0, 40) < 0.35 && !inEstate(lx, lz, 6) && gardenSD(lx, lz) > 8) tree(u0, 1, lx, lz, 3.2 + 2.2 * hash2(u0, 2, 42));
   }
+  // 城墙、城楼、钟鼓楼
+  const wallBuf = new Buf();
+  const archGroups = [];
+  let towerTris = 0;
+  try { towerTris = cityWalls(engine, wallBuf, archGroups); } catch (e) { console.error('[terrain] 城墙/城楼构建失败', e.stack || e); }
+
   const group = new THREE.Group();
   group.name = 'cityRoofs';
+  const mat = cityMaterial();
   let tris = 0;
-  for (const [tk, B] of bufs) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(B.p, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(B.c, 3));
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    const m = new THREE.Mesh(geo, mat);
-    m.name = 'city:' + tk;
-    m.castShadow = false; m.receiveShadow = true;
-    m.userData.castShadow = false; m.userData.receiveShadow = true;
-    group.add(m);
-    tris += B.p.length / 9;
+  for (const [tk, B] of bufs) { group.add(B.mesh(mat, 'city:' + tk)); tris += B.tris; }
+  if (wallBuf.tris) { group.add(wallBuf.mesh(mat, 'city:walls')); tris += wallBuf.tris; }
+  if (archGroups.length) {
+    const merged = ARCH.mergeByMaterial(archGroups, { name: 'city-towers' });
+    merged.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.userData.castShadow = false; } });
+    group.add(merged);
+    tris += merged.userData.triangles || towerTris;
   }
-  console.log(`[terrain] 京城屋顶：${houses} 座房屋，${bufs.size} 块，${(tris / 1e3).toFixed(0)} k 三角形，${Math.round(performance.now() - t0)} ms`);
+  console.log(`[terrain] 京城：${houses} 座房屋、${walls} 段院墙、${crowns} 团院树，${bufs.size} 块；城墙 ${(wallBuf.tris / 1e3).toFixed(1)} k、` +
+    `城楼钟鼓楼 ${archGroups.length} 座 ${(towerTris / 1e3).toFixed(0)} k；共 ${(tris / 1e3).toFixed(0)} k 三角形，${Math.round(performance.now() - t0)} ms`);
   return { group, tris };
 }

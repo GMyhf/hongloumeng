@@ -2,16 +2,17 @@
 import * as THREE from 'three';
 import { Kit } from './kit.js';
 import { buildRoof } from './roof.js';
-import { buildHall, asRng, tileKeyOf, gateLeaves } from './hall.js';
+import { buildHall, asRng, tileKeyOf, gateLeaves, profAt } from './hall.js';
 import { buildWall } from './wall.js';
 import { column, paintedBeam, queti, platform, dougongGeometry, PI } from './parts.js';
-import { box, lathe, clamp } from './geom.js';
+import { box, lathe, clamp, extrudeXY, sweep, polygon, lerp } from './geom.js';
 import { atlasRect } from '../materials/painted.js';
 import { tileSpec } from '../materials/glazed.js';
 
 /**
  * @param {object} o
  *   type: 'chuihua'（垂花门）| 'gongmen'（宫门：三/五开间门殿，明间实榻大门）| 'yuedong'（月洞门：一段带圆洞的墙）
+ *         | 'menlou'（第 2 轮大观园：砖砌门楼 / 过街门，券门 + 里外石匾 + 砖仿木檐 + 硬山小屋顶，见 buildMenlou）
  *   width：开口宽（垂花门柱距，默认 3.2）；tiles；painting；wall: 月洞门墙样式 'white'|'grey'|'red'
  *   宫门可传 buildHall 的全部参数（bays、roof、dougong…）
  * @returns {THREE.Group} 局部原点 = 门中心地面，正面 +Z
@@ -28,6 +29,7 @@ export function buildGate(o = {}) {
       name: o.name || 'gongmen',
     });
   }
+  if (type === 'menlou') return buildMenlou(o);
   if (type === 'yuedong') {
     const w = o.width ?? 6;
     const g = buildWall([[-w / 2, 0], [w / 2, 0]], { style: o.wall || 'white', height: o.height, openings: [{ type: 'moon', at: w / 2, r: o.r ?? 1.1 }], detail: o.detail });
@@ -175,5 +177,149 @@ export function buildPaifang(o = {}) {
   g.userData.kind = 'paifang';
   g.userData.height = H + 3.5;
   void lathe;
+  return g;
+}
+
+/**
+ * 第 2 轮（大观园）：砖砌门楼（过街门）。第五十回暖香坞："进了门楼，入了夹道，东西两边皆是过街门，
+ * 门楼上里外皆嵌着石头匾，如今进的是西门，向外的匾上凿着'穿云'二字，向里的凿着'度月'两字。"
+ * 形制：清水磨砖门垛（下碱略出）、券门（或平口门过梁）、青石券脸；券上里外各嵌一方石匾（青石边框 + 汉白玉匾心，
+ * 文字由道具代理按挂点画）；上为砖仿木：砖枋、砖椽一排、三层冰盘檐；顶为灰筒瓦硬山小屋顶，两山砖博缝。
+ * @param {object} o
+ *   width: 门洞宽（默认 1.8）；height: 门洞高（至券顶，默认 2.7）；span: 门楼通宽（默认 门洞 + 2×1.05）
+ *   thickness: 墙厚（默认 0.8）；bodyH: 墙身高（地面到砖枋下皮，默认 门洞高 + 1.35）
+ *   arch: 'round'（半圆券，默认）| 'flat'（平口，石过梁）；body: 'brick'（清水砖，默认）| 'white'（粉墙身 + 砖下碱、砖檐）
+ *   tiles（默认 grey）；doors: false（默认无门扇，过街门）| true（两扇本色板门，开在墙中线）
+ *   plaque: true（里外石匾）；plaqueText: ['外匾文字', '里匾文字']（写进挂点 text，可省）；rng；detail；lod
+ * @returns {THREE.Group} 原点 = 门洞中心地面，正面（外）朝 +Z。userData.slots.plaque = [外, 里]（style 'stone'）；
+ *   footprint {hw, hd}；height；kind 'gate'
+ */
+export function buildMenlou(o = {}) {
+  const rng = asRng(o.rng ?? o.seed, 'menlou');
+  const det = o.detail ?? 1, lod = o.lod || 'near';
+  const far = lod === 'far';
+  const kit = new Kit(o.name || 'menlou', { tileKey: tileKeyOf(o.tiles || 'grey') });
+  const w = o.width ?? 1.8, hO = o.height ?? 2.7;
+  const Wt = o.span ?? w + 2 * 1.05;
+  const t = o.thickness ?? 0.8;
+  const Hb = o.bodyH ?? hO + 1.35;
+  const arch = o.arch === 'flat' ? 'flat' : 'round';
+  const rA = arch === 'round' ? w / 2 : 0;
+  const ySp = hO - rA;                       // 起券线
+  const white = o.body === 'white';
+  const bodyKey = white ? 'whitewall' : 'brick';
+  const baseH = Math.min(0.95, ySp * 0.4);
+  const aux = [0, 0.3, 0, 0];
+  // ---- 下碱：两个门垛（略出 2 cm）
+  const brick = kit.mb('brick');
+  for (const sx of [-1, 1]) {
+    const xa = sx < 0 ? -Wt / 2 - 0.02 : w / 2, xb = sx < 0 ? -w / 2 : Wt / 2 + 0.02;
+    box(brick, [xa, 0, -t / 2 - 0.02], [xb, baseH, t / 2 + 0.02], { aux, faces: { bottom: false } });
+  }
+  // ---- 墙身：带券口缺口的轮廓（下碱以上），沿 z 挤出
+  const nA = Math.max(10, Math.round(24 * det));
+  const outline = [[-Wt / 2, baseH], [-w / 2, baseH]];
+  if (arch === 'round') for (let k = 0; k <= nA; k++) { const a = PI - (k / nA) * PI; outline.push([Math.cos(a) * rA, ySp + Math.sin(a) * rA]); }
+  else outline.push([-w / 2, hO], [w / 2, hO]);
+  outline.push([w / 2, baseH], [Wt / 2, baseH], [Wt / 2, Hb], [-Wt / 2, Hb]);
+  extrudeXY(kit.mb(bodyKey), outline, [], -t / 2, t / 2, { aux });
+  // ---- 券脸石 / 过梁 + 门枕石（青石）
+  const bs = kit.mb('bluestone');
+  const yArchTop = arch === 'round' ? ySp + rA + 0.2 : hO + 0.3;
+  for (const s of [-1, 1]) {
+    if (arch === 'round') {
+      const pts = [];
+      const n = Math.max(8, Math.round(20 * det));
+      for (let k = 0; k <= n; k++) { const a = PI - (k / n) * PI; pts.push([Math.cos(a) * (rA + 0.11), ySp + Math.sin(a) * (rA + 0.11), s * (t / 2 + 0.005)]); }
+      pts.unshift([-(rA + 0.11), baseH, s * (t / 2 + 0.005)]); pts.push([rA + 0.11, baseH, s * (t / 2 + 0.005)]);
+      sweep(bs, pts, [[-0.12, -0.025], [0.12, -0.025], [0.12, 0.035], [-0.12, 0.035]], { up: [0, 0, s], caps: true, aux: [0.1, 0.7, 0.3, 0] });
+    } else {
+      box(bs, [-w / 2 - 0.25, hO, s * t / 2 - 0.03], [w / 2 + 0.25, hO + 0.3, s * t / 2 + 0.035], { aux: [0.1, 0.7, 0.3, 0] });
+    }
+  }
+  // 门洞内侧的过梁底 / 券底已由挤出侧壁给出；门槛石（贴地一条）
+  box(bs, [-w / 2, 0, -t / 2], [w / 2, 0.06, t / 2], { aux: [0.1, 0.8, 0.2, 0], faces: { bottom: false } });
+  // ---- 石匾（里外各一）：青石边框 + 汉白玉匾心，匾心略凹
+  const slots = { plaque: [], lantern: [] };
+  const pw = Math.min(Wt - 0.7, Math.max(1.1, w * 0.75)), ph = clamp(pw * 0.38, 0.36, 0.55);
+  const yq = Math.min(Hb - 0.25 - ph / 2, yArchTop + 0.12 + ph / 2);
+  if (o.plaque !== false) {
+    const mk = kit.mb('marble');
+    const txt = Array.isArray(o.plaqueText) ? o.plaqueText : [];
+    for (const s of [-1, 1]) {
+      const z0 = s * t / 2, fw = 0.07;
+      const zf = (d) => z0 + s * d;
+      const bx = (x0, y0, x1, y1, d0, d1, mb) => box(mb, [x0, y0, Math.min(zf(d0), zf(d1))], [x1, y1, Math.max(zf(d0), zf(d1))], { aux: [0.1, 0.8, 0.3, 0] });
+      bx(-pw / 2 - fw, yq + ph / 2, pw / 2 + fw, yq + ph / 2 + fw, -0.01, 0.05, bs);
+      bx(-pw / 2 - fw, yq - ph / 2 - fw, pw / 2 + fw, yq - ph / 2, -0.01, 0.05, bs);
+      bx(-pw / 2 - fw, yq - ph / 2, -pw / 2, yq + ph / 2, -0.01, 0.05, bs);
+      bx(pw / 2, yq - ph / 2, pw / 2 + fw, yq + ph / 2, -0.01, 0.05, bs);
+      bx(-pw / 2, yq - ph / 2, pw / 2, yq + ph / 2, -0.01, 0.025, mk);
+      slots.plaque.push({ pos: [0, yq, zf(0.03)], facing: s > 0 ? 0 : 180, size: [pw * 0.92, ph * 0.86], style: 'stone', inset: true, ...(txt[s > 0 ? 0 : 1] ? { text: txt[s > 0 ? 0 : 1] } : {}) });
+    }
+  }
+  // ---- 砖仿木：砖枋（额枋）+ 两端砖雕垂柱头 + 砖椽一排 + 冰盘檐三层
+  const bt = kit.mb('brick');
+  const yF0 = Hb, yF1 = Hb + 0.26;
+  box(bt, [-Wt / 2 - 0.03, yF0, -t / 2 - 0.05], [Wt / 2 + 0.03, yF1, t / 2 + 0.05], { aux: [0.05, 0.6, 0, 0] });
+  if (!far && det > 0.35) for (const sx of [-1, 1]) for (const s of [-1, 1]) {
+    // 垂柱头（砖雕垂莲：方柱 + 下端收圆）
+    const x = sx * (Wt / 2 - 0.12), z = s * (t / 2 + 0.1);
+    box(bt, [x - 0.07, yF0 - 0.3, z - 0.07], [x + 0.07, yF1, z + 0.07], { aux: [0.05, 0.6, 0, 0] });
+    bt.push(); bt.translate(x, yF0 - 0.3, z);
+    lathe(bt, [[0.001, -0.16], [0.05, -0.15], [0.085, -0.09], [0.08, -0.03], [0.07, 0]], det > 0.7 ? 8 : 6, { aux: [0.05, 0.6, 0, 0] });
+    bt.pop();
+  }
+  let yC = yF1;
+  // 砖椽（方椽头一排，前后两面）
+  const ce = 0.13;
+  if (!far) {
+    const n = Math.max(4, Math.round((Wt + 0.1) / 0.2));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
+      const x = lerp(-Wt / 2 + 0.06, Wt / 2 - 0.06, (i + 0.5) / n);
+      box(bt, [x - 0.045, yC, Math.min(s * t / 2, s * (t / 2 + 0.05 + ce))], [x + 0.045, yC + 0.09, Math.max(s * t / 2, s * (t / 2 + 0.05 + ce))], { aux: [0.05, 0.6, 0, 0] });
+    }
+  }
+  box(bt, [-Wt / 2 - 0.03, yC, -t / 2 - 0.05], [Wt / 2 + 0.03, yC + 0.09, t / 2 + 0.05], { aux: [0.05, 0.6, 0, 0] });
+  yC += 0.09;
+  // 冰盘檐：三层逐层挑出（头层方砖、二层半混、三层盖板）
+  const steps = [[0.07, 0.2], [0.06, 0.27], [0.08, 0.34]];
+  for (const [h, out] of steps) {
+    box(bt, [-Wt / 2 - 0.03 - out * 0.3, yC, -t / 2 - out], [Wt / 2 + 0.03 + out * 0.3, yC + h, t / 2 + out], { aux: [0.05, 0.6, 0, 0] });
+    yC += h;
+  }
+  // ---- 硬山小屋顶（灰筒瓦，正脊）
+  const ovh = 0.5;
+  const hx = Wt / 2 + 0.08, hz = t / 2 + ovh;
+  const k0 = 0.45, k1 = 0.95, p = 1.5, T = 0.12;
+  const yEave = yC + T - profAt(ovh - 0.3, hz, k0, k1, p);
+  kit.roofWoodKey = 'brick'; kit.roofPaintKey = 'brick';   // 砖仿木：连檐、椽头都是砖
+  const info = buildRoof(kit, { wen: false, type: 'yingshan', juanpeng: false, hx, hz, yEave, k0, k1, p, gableX: Wt / 2, lift: 0, out: 0, tileSp: 0.19, tileR: 0.055, ridgeH: 0.34, beasts: 0, edgeW: 0, soffit: hz, thick: T, yWallTop: yC, gableZ: t / 2 + 0.34, detail: det, lod, rng });
+  // 两山：砖砌山尖（封住屋面两端）
+  const S0 = info.slopes && info.slopes.find((q) => q.kind === 'main');
+  if (S0) {
+    const yU = (z) => info.height(S0, S0.eave - Math.abs(z)) - 0.06;
+    const zE = t / 2 + 0.34;
+    for (const sx of [-1, 1]) {
+      const x = sx * (Wt / 2 + 0.035);
+      const P = [[x, yC - 0.02, zE], [x, yC - 0.02, -zE]];
+      const n = 12;
+      for (let k = 0; k <= n; k++) { const z = lerp(-zE, zE, k / n); P.push([x, Math.max(yC, yU(z)), z]); }
+      polygon(bt, P, [sx, 0, 0], null, [0.05, 0.5, 0, 0]);
+    }
+  }
+  // ---- 门扇（可选）：两扇本色板门，开在墙中线、半掩
+  if (o.doors) {
+    const sk = new Kit('door', {}); sk.woodKey = 'wood';
+    gateLeaves(sk, new THREE.Matrix4(), -w / 2 + 0.02, w / 2 - 0.02, 0.06, arch === 'round' ? ySp : hO, det, 0);
+    kit.absorb(sk);
+  }
+  const g = kit.finalize();
+  g.userData.footprint = { hw: Wt / 2 + 0.2, hd: t / 2 + 0.6 };
+  g.userData.height = (info.ridgeTop ?? info.yRidge ?? yC + 1.2) + 0.4;
+  g.userData.eaveY = yEave;
+  g.userData.kind = 'gate';
+  g.userData.slots = slots;
+  g.userData.opening = { width: w, height: hO, span: Wt, thickness: t };
   return g;
 }

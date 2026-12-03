@@ -428,7 +428,7 @@ export function resample(pts, step) {
 export function stoneTrail(engine, X, pts, o = {}) {
   const rng = engine.rng(o.seed || 'longcui-trail');
   const mb = X.mb(o.stone || 'huang');
-  const W = o.width ?? 1.5;
+  const W = o.width ?? 1.2;
   const fine = resample(pts, 0.25);
   // 累计弧长
   const sArr = [0];
@@ -447,7 +447,10 @@ export function stoneTrail(engine, X, pts, o = {}) {
     const p = at(s);
     const q = at(Math.min(total, s + 0.8));
     const slope = Math.abs(gnd(q.x, q.z) - gnd(p.x, p.z)) / 0.8;
-    const d = Math.min(1.05, Math.max(0.42, 0.26 / Math.max(0.01, slope)));
+    // 第 2 轮（sites）：踏步改小——步高 ≤ 0.18 m（进深 = 0.18 / 坡度，夹在 0.3–1.0 m），宽默认 1.2 m，
+    // 读成一级级台阶而不是大块"积木"（第 1 轮踏步宽 1.5、块高最多 0.85 m）
+    const rise = o.rise ?? 0.18;
+    const d = Math.min(1.0, Math.max(0.3, rise / Math.max(0.01, slope)));
     const m = at(Math.min(total, s + d / 2));
     let top = -Infinity, low = Infinity;
     for (const f of [0, 0.5, 1]) for (const l of [-0.3, 0, 0.3]) {
@@ -459,12 +462,13 @@ export function stoneTrail(engine, X, pts, o = {}) {
     }
     top += 0.05;
     // 起止端接台地 / 院面：从钉住的高度按每米 dropK 下降（台地边上自然起一段砌石台阶）
-    const dropK = o.dropK ?? 0.7;
-    if (o.y0 !== undefined) top = Math.max(top, o.y0 - 0.34 * (n + 1));
-    if (o.y1 !== undefined) top = Math.max(top, o.y1 - 0.03 - dropK * Math.max(0, total - s - d) * 2.2);
+    const dropK = o.dropK ?? 0.6;
+    if (o.y0 !== undefined) top = Math.max(top, o.y0 - Math.min(rise, 0.18) * (n + 1));
+    if (o.y1 !== undefined) top = Math.max(top, o.y1 - 0.03 - dropK * Math.max(0, total - s - d));
     const w = W * rng.range(0.9, 1.15);
     const yaw = Math.atan2(m.tx, m.tz);
-    slab(mb, m.x, m.z, yaw, w, d + 0.12, Math.max(Math.min(low, top) - 0.3, top - 0.85), top, rng, { inset: 0.06, jitter: 0.045 });
+    // 石板厚：前沿落到本步最低地面以下 0.15 m，但不超过 0.5 m（陡处前一级压住后一级的底，不露"墩子"）
+    slab(mb, m.x, m.z, yaw, w, d + 0.1, Math.max(Math.min(low, top - 0.12) - 0.15, top - 0.5), top, rng, { inset: 0.045, jitter: 0.03 });
     out.push([m.x, top, m.z]);
     // 护石
     if (rng.chance(o.sideP ?? 0.22)) {

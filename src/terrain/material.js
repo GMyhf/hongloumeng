@@ -1,20 +1,19 @@
 // 地面材质：一个世界空间程序化着色器覆盖全部地形。
 //  园内：自然草地（大中小三级杂色、团块深浅、裸土斑、野花点）、湖滨土路、湿岸泥带、水下淤泥与水草、
 //        青石驳岸（陡面画条石砌筑，岸顶压一道青石压面）、建筑台地（夯土/修剪草地，铺装由各景区自己做）。
-//  园外：京城街坊（胡同、院落砖地、树荫；1.4 km 外画屋顶纹理），3–4 km 外才是麦田、田埂、村落树团、土路。
+//  园外：京城街坊、府邸院落、会芳园、城墙护城河（city-ground.js），城外才是麦田、田埂、村落树团、土路。
 // 移植自 yuanmingyuan 的 src/terrain/material.js；园界与园外近景按大观园改写。
 //  远山：林地/灌丛/裸岩/黄土按坡度、高度、曲率混合；宏观法线扰动补足远处网格缺失的冲沟细节。
 // 反照率为线性值（植被 0.04–0.15）。掩膜纹理见 masks.js（R 水体 SDF，G 驳岸，B 土路距离，A 台地）。
 import * as THREE from 'three';
 import { proceduralMaterial } from '../core/materials.js';
 import * as L from '../world/layout.js';
+import { CITY_GROUND_GLSL } from './city-ground.js';   // city r2：园外地面（京城、府邸、会芳园、护城河）
 
 // 园墙矩形（与 heightfield.gardenSD 一致）
 const f2 = (v) => Number(v).toFixed(1);
 const G = L.GARDEN;
 const GARDEN_GLSL = `vec2(${f2(G.center[0])}, ${f2(G.center[1])}), vec2(${f2(G.half[0])}, ${f2(G.half[1])})`;
-// 京城街坊网格原点（园墙西南角，与 terrain/landmarks.js 一致）
-const CITY_O = `vec2(${f2(G.center[0] - G.half[0])}, ${f2(G.center[1] - G.half[1])})`;
 
 const HEAD = /* glsl */`
 uniform sampler2D uTerMask;
@@ -26,6 +25,7 @@ vec3 tBump;
 // 园区外轮廓（与 heightfield.gardenSD 一致）
 float tRoundRect(vec2 p, vec2 c, vec2 h, float r){ vec2 q = abs(p - c) - h + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float tGardenSD(vec2 p){ return tRoundRect(p, ${GARDEN_GLSL}, 2.0); }
+${CITY_GROUND_GLSL}
 
 // 值噪声 fbm 的梯度（数值差分），用于法线扰动
 vec2 tGrad(vec2 p, int oct){
@@ -309,33 +309,8 @@ if (outside > 0.0) {
   // 树行：沿田块长边的防护林带
   float treeLine = (1.0 - smoothstep(1.5, 4.5, eb.x)) * step(0.7, cgHash12(fid.yx + 5.0));
   crop = mix(crop, vec3(0.03, 0.048, 0.022), treeLine * 0.85);
-  // 京城街坊：与 terrain/landmarks.js 同一网格（东西 70 m × 南北 48 m，原点在园墙西南角），
-  // 胡同（灰土）、院内砖墁地与零星树荫；屋顶由 landmarks 的几何画（1.6 km 内），更远处在这里画成灰瓦屋顶纹理
-  {
-    float pw = max(length(dFdx(xz)), length(dFdy(xz)));
-    vec2 bsz = vec2(70.0, 48.0);
-    vec2 bq = (xz - ${CITY_O}) / bsz;
-    vec2 bid = floor(bq), bf = fract(bq);
-    vec2 be = min(bf, 1.0 - bf) * bsz;
-    float hb = cgHash12(bid + 0.37);
-    float lane = 1.0 - smoothstep(3.0, 3.0 + 1.2 * pw + 0.5, min(be.x, be.y));
-    vec3 dust = vec3(0.16, 0.145, 0.115) * (0.85 + 0.3 * cgVfbm2(xz * 0.08, 3));
-    vec3 paved = vec3(0.13, 0.13, 0.125) * (0.88 + 0.24 * cgVfbm2(xz * 0.5, 2));
-    vec3 cityC = mix(paved, dust, 0.45);
-    // 远处（屋顶几何之外）：院落单元的屋顶纹理——北房、倒座两条东西向屋顶带
-    float farRoof = smoothstep(1400.0, 1700.0, gsd);
-    vec2 uq = fract(vec2(bf.x * (hb < 0.45 ? 3.0 : 2.0), bf.y));
-    float roofBand = step(0.04, uq.y) * step(uq.y, 0.32) + step(0.78, uq.y) * step(uq.y, 0.95);
-    roofBand *= step(0.06, uq.x) * step(uq.x, 0.94);
-    vec3 roofC = vec3(0.085, 0.087, 0.09) * (0.85 + 0.3 * cgHash12(bid * 3.1 + floor(uq * 3.0)));
-    cityC = mix(cityC, roofC, roofBand * farRoof * step(0.1, hb));
-    // 院子里的树荫（槐、榆）
-    float tr = smoothstep(0.55, 0.75, cgVfbm2(xz * 0.03 + 2.0, 3)) * (1.0 - lane);
-    cityC = mix(cityC, vec3(0.04, 0.058, 0.03), tr * 0.6);
-    cityC = mix(cityC, dust * 0.95, lane);
-    float city = 1.0 - smoothstep(3200.0, 4200.0, gsd + 500.0 * cgVfbm2(xz * 0.0008, 2));
-    crop = mix(crop, cityC, city);
-  }
+  // 京城街坊、府邸院落、会芳园、城墙护城河与城外关厢（city r2：src/terrain/city-ground.js；网格与 landmarks.js 一致）
+  crop = cityGround(xz, dist, crop, col);
   col = mix(col, crop, outside);
   rough = mix(rough, 0.95, outside);
 }

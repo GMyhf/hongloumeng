@@ -17,6 +17,8 @@ const SIDES = { square: 4, hex: 6, oct: 8, round: 16 };
  *   platform: { height, material:'marble'|'bluestone', steps: n 个入口（默认 1，正面）, balustrade }
  *   seats: 坐凳栏杆（默认 true）；roof: 'cuanjian'（默认）| 'xieshan' | 'juanpeng_xieshan'（仅方亭）
  *   finial: 'gold'|'tile'；rng；detail；lod
+ *   entrances: 第 2 轮（大观园）入口方向数组（度，0 = 正面 +Z，顺时针向 +X：90 = 右、180 = 背面），如 [0, 180] 对穿（桥亭、廊亭）；
+ *     入口边不设坐凳、台基出踏跺（platform.steps === 0 时不出踏跺）。缺省 = 旧行为（[0]，踏跺按 platform.steps 个数均分）
  * @returns {THREE.Group} 局部原点 = 台基中心地面，正面朝 +Z。userData.footprint = { r }
  */
 export function buildPavilion(o = {}) {
@@ -37,6 +39,11 @@ export function buildPavilion(o = {}) {
   // 顶点：第 k 个在角度 (k+0.5)·2π/N（自 +z 起算），使一条边正对 +z
   const vert = (R, k, n = N) => { const a = ((k + 0.5) * 2 * PI) / n; return [R * Math.sin(a), R * Math.cos(a)]; };
   const NC = shape === 'round' ? 8 : N; // 圆亭：屋面 16 面，柱 8 根
+  // 第 2 轮（大观园）：入口（度）→ 吸附到最近的边中心角（第 k 条边的中心角 = (k+1)·2π/n）
+  const entr = Array.isArray(o.entrances) && o.entrances.length ? o.entrances : null;
+  const entrEdgeAng = (deg, n) => { const step = (2 * PI) / n; return Math.round(((((deg % 360) + 360) % 360) * PI / 180) / step) * step; };
+  const entrSet = (entr || [0]).map((d) => entrEdgeAng(d, NC));
+  const angEq = (a, b) => { const d = (((a - b) % (2 * PI)) + 2 * PI) % (2 * PI); return d < 1e-3 || d > 2 * PI - 1e-3; };
   // ---- 台基（多边形石台）
   const st = kit.mb(pf.material === 'marble' ? 'marble' : 'bluestone');
   const Rp = Rc + clamp(H * 0.3, 0.6, 1.2);
@@ -47,10 +54,10 @@ export function buildPavilion(o = {}) {
     extrudeXY(st, outline.map(([x, z]) => [x, -z]), [], 0, yP, { aux: [0.1, 0.8, 0.3, 3.0 + Math.min(0.09, yP / 10)] });
     st.pop();
     // 踏跺：正面（以及更多入口）
-    const nst = pf.steps ?? 1;
+    const nst = entr && pf.steps !== 0 ? entr.length : (pf.steps ?? 1);
     const ap = Rp * Math.cos(PI / N);
     for (let e = 0; e < nst; e++) {
-      const ang = (e * 2 * PI) / Math.max(1, nst) * (N === 4 && nst === 2 ? 1 : 1);
+      const ang = entr ? entrEdgeAng(entr[e], N) : (e * 2 * PI) / Math.max(1, nst);
       const m = new THREE.Matrix4().makeRotationY(ang);
       st.push(); st.apply(m);
       const n = Math.max(1, Math.round(yP / 0.15)), rise = yP / n, tr = 0.32, w = Math.min(size * 0.55, 2.2);
@@ -93,12 +100,12 @@ export function buildPavilion(o = {}) {
         queti(kit, L / 2 - r, yA, ap, -1, Math.min(0.5, L * 0.15), 0.3, 0.06, { swatch: 'greenW' });
       }
       // 坐凳栏杆（入口除外：入口边 = 正对 +z 的那条，即 ang ≡ 0）
-      const isEntrance = Math.abs(((ang % (2 * PI)) + 2 * PI) % (2 * PI)) < 1e-3 || (Math.abs(Math.abs(ang % (2 * PI)) - 2 * PI) < 1e-3);
+      const isEntrance = entrSet.some((a) => angEq(a, ang));
       if (withSeats && !isEntrance && o.seats !== false) {
         const sr = atlasRect('railing', 1, 2);
         const ys = y0 + 0.45;
         box(P, [-L / 2 + r, y0, ap - 0.03], [L / 2 - r, ys - 0.06, ap + 0.03], { uv: (fi) => (fi <= 1 ? sr : atlasRect('swatch', 'red', 4)) });
-        const red = kit.mb(cc === 'green' ? 'green' : 'red');
+        const red = kit.mb(cc === 'green' || cc === 'wood' || cc === 'black' ? cc : 'red');
         red.push(); red.apply(m);
         box(red, [-L / 2 + r, ys - 0.06, ap - 0.2], [L / 2 - r, ys, ap + 0.08], { aux: [0.05, 0.6, 0, 0] });
         red.pop();

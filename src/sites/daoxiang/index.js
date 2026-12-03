@@ -8,7 +8,9 @@
 //   · 几百株杏花（apricot 挂点）围着村子成片；柴门旁一株杏树，竹竿挑出酒幌"杏帘在望"。
 import * as THREE from 'three';
 import { heightAt, waterSDF, gardenSD } from '../../world/heightfield.js';
-import { chaiMen, hedgeFence, wellAndShadoof, wineBanner, placeM } from './farm.js';
+import { chaiMen, hedgeFence, wellAndShadoof, wineBanner, placeM, earthPlatform } from './farm.js';
+import { spanOf, bays } from '../common.js';
+import { linkGate } from '../gate/link.js';
 
 // 黄泥矮墙（局部，顺时针，柴门缺口在南面 x ∈ [-1.7, 1.7]）
 const WALL = [[1.7, 15], [8, 15.4], [15.5, 14.6], [20.5, 10.5], [22, -1], [20.4, -14.5], [10.5, -18.2], [-3.5, -18.8], [-14.5, -17.6], [-20.5, -12], [-22.2, 1.5], [-20.2, 11.2], [-14, 15.2], [-7, 15.5], [-1.7, 15]];
@@ -28,14 +30,20 @@ export function buildDaoxiang(engine, S, out) {
     const [x, z] = S.w(0, 15.1);
     chaiMen(kit, placeM(x, S.y0 - 0.05, z, S.rotY), { detail: S.detail });
   }
+  linkGate(engine, S, [0, 15.8], { style: 'brick', width: 1.4, curb: false });   // 第 2 轮：柴门外土石小径接园路端点
   // ---------------------------------------------------------------- 数楹茅屋
-  const farm = { painting: 'wood', columnColor: 'wood', tiles: 'thatch', porch: 0, plaque: false, beasts: 0 };
-  S.hall(-1, -10.5, 'S', { ...farm, n: 5, bw: 3.2, depth: 6.2, columnHeight: 3.0, roof: 'xieshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' },
-    platform: { height: 0.35, material: 'bluestone', steps: 'front' } }, { name: '稻香村茅屋' });
-  S.hall(12.6, 3.5, 'S', { ...farm, n: 3, bw: 3.0, depth: 5.2, columnHeight: 2.8, roof: 'xuanshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' },
-    platform: { height: 0.3, material: 'bluestone', steps: 'front' } });
-  S.hall(-14, 1.5, 'E', { ...farm, n: 3, bw: 2.9, depth: 5.0, columnHeight: 2.7, roof: 'yingshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' },
-    platform: { height: 0.25, material: 'bluestone', steps: 'front' } });
+  // 第 2 轮（sites）：茅屋台基改为毛石台帮 + 夯土台面（earthPlatform），不再用青石阶条；
+  // 门窗用 arch 的本色木槅扇（茅草屋面 / painting 'wood' 时 arch 默认 lattice 'wood'，"不施朱粉"的村居）。
+  const farm = { painting: 'wood', columnColor: 'wood', lattice: 'wood', woodColor: 'wood', tiles: 'thatch', porch: 0, plaque: false, beasts: 0, platform: { height: 0, steps: 'none' } };
+  const house = (lx, lz, face, spec, h, o = {}) => {
+    const g = S.hall(lx, lz, face, { ...farm, ...spec }, { ...o, y: S.top + h });
+    const W = g.userData.footprint?.w ?? spanOf(bays(spec.n, spec.bw));
+    earthPlatform(kit, g, W / 2 + 0.55, spec.depth / 2 + 0.55, h, { steps: Math.min(2.2, spec.bw * 0.7) });
+    return g;
+  };
+  house(-1, -10.5, 'S', { n: 5, bw: 3.2, depth: 6.2, columnHeight: 3.0, roof: 'xieshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.4, { name: '稻香村茅屋' });
+  house(12.6, 3.5, 'S', { n: 3, bw: 3.0, depth: 5.2, columnHeight: 2.8, roof: 'xuanshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.32);
+  house(-14, 1.5, 'E', { n: 3, bw: 2.9, depth: 5.0, columnHeight: 2.7, roof: 'yingshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.28);
   // 院中：碎石小径（柴门 → 正房），院角一块菜畦
   S.court(-0.9, -6.8, 0.9, 14.6, 'pebble', { fp: false });
   S.court(-11, -6.8, 9.5, -5.6, 'pebble', { fp: false });
@@ -90,6 +98,23 @@ export function buildDaoxiang(engine, S, out) {
         fields.push([x, z, w, d]);
         st.field++;
       }
+    }
+  }
+
+  // 第 2 轮（sites）：镜头 6 下半（村东、井的两侧与东坡脚，局部 x 27–43、z −8…22）原为空草地——
+  // "下面分畦列亩，佳蔬菜花，漫然无际"：再铺一片稻畦菜畦（坡上自成台田），井边、机位 10 m 内留空。
+  for (let z = -7; z <= 22; z += 5.9) {
+    for (let x = 28.5; x <= 43; x += 7.2) {
+      const w = R.range(5.6, 6.8), d = R.range(4.6, 5.4);
+      const fx = x + R.range(-0.4, 0.4), fz = z + R.range(-0.3, 0.3);
+      if (Math.hypot(fx - 25, fz - 12.5) < 6.2) continue;                 // 井台、桔槔
+      if (Math.hypot(fx - 34, fz - 30) < 10.5) continue;                   // 镜头 6 机位脚下
+      if (!free(fx, fz, 3) || !free(fx - w / 2, fz, 2) || !free(fx + w / 2, fz, 2)) continue;
+      const kind = fz > 14 ? 'veg' : (R.chance(0.2) ? 'flower' : (R.chance(0.45) ? 'veg' : 'rice'));
+      S.slot('field', fx, fz, { size: [w, d], kind, tag: 'field', face: R.range(-5, 5), y: ground(fx, fz) });
+      S.clear(fx - w / 2, fz - d / 2, fx + w / 2, fz + d / 2);
+      fields.push([fx, fz, w, d]);
+      st.field++;
     }
   }
 

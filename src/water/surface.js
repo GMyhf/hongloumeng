@@ -23,7 +23,7 @@ function riffleUniforms(list) {
   for (let i = 0; i < 6; i++) {
     const r = list[i];
     A.push(r ? new THREE.Vector4(r.x, r.z, r.tx, r.tz) : new THREE.Vector4());
-    B.push(r ? new THREE.Vector4(r.width / 2, r.len, 1, 0) : new THREE.Vector4());
+    B.push(r ? new THREE.Vector4(r.width / 2, r.len, r.fall > 0 ? 1.5 : 1, 0) : new THREE.Vector4());   // 第 2 轮：跌水（fall）白沫加强
   }
   return { uRif: { value: A }, uRifW: { value: B }, uRifN: { value: Math.min(6, list.length) } };
 }
@@ -136,10 +136,12 @@ void wLotus(vec2 xz, float pxw){
     vec2 c = gi + vec2(float(i), float(j));
     float pres = cgHash12(c + 31.7);
     // 暮春（terrain-water r1）："荷钱"——贴水的小圆叶，疏落（胞格只有约一半有叶），叶径 0.2–0.5 m
-    if (pres > m * 0.8) continue;
+    // 第 2 轮：遮罩强度近 1 处（藕香榭四周）几乎胞胞有叶、叶略大（ref8"荷叶满池"）
+    float dense = smoothstep(0.82, 0.98, m);
+    if (pres > m * 0.8 + 0.17 * dense) continue;
     vec2 h = cgHash22(c);
     vec2 ctr = (c + 0.2 + 0.6 * h) * C;
-    float r = mix(0.10, 0.25, cgHash12(c + 7.3)) * mix(0.75, 1.0, m);
+    float r = mix(0.10, 0.25, cgHash12(c + 7.3)) * mix(0.75, 1.0, m) * (1.0 + 0.45 * dense);
     vec2 d = xz - ctr;
     float rr = length(d);
     if (rr > r * 1.1 + pxw) continue;

@@ -193,10 +193,18 @@ export class Engine {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
 
-    const sun = shot.sun || {};
-    const az = sun.azimuth ?? SUN_DEFAULT.azimuth, el = sun.elevation ?? SUN_DEFAULT.elevation;
-    this.lighting.setSun(new THREE.Vector3(...dirFromAzEl(az, el)),
-      sun.color ? new THREE.Color(...sun.color) : null, sun.intensity);
+    const setSun = (sun) => {
+      const az = sun.azimuth ?? SUN_DEFAULT.azimuth, el = sun.elevation ?? SUN_DEFAULT.elevation;
+      this.lighting.setSun(new THREE.Vector3(...dirFromAzEl(az, el)),
+        sun.color ? new THREE.Color(...sun.color) : null, sun.intensity);
+    };
+    // perf r2（确定性）：默认值快照原来在第一次 _restoreDefaults() 时、当前镜头的 setSun() 之后才拍，
+    // 太阳派生量（SKY.uSunIrr、ATMO.uSunColor，lighting._syncSkyUniforms 写入）就成了"页面第一个镜头"的值，
+    // 之后每个镜头都被复位成它：页面从镜头 13（月夜）开始时白天镜头全带月光色，同一镜头单独渲染与 --shot all 不一致。
+    // 现在第一次先按参考白天太阳（镜头 1 的 look：白天镜头 1–11 都是 SUN_WARM、强度 12，与之相同）拍快照，
+    // 与原来 --shot all（从镜头 1 开始）的结果逐像素相同。让 12/13 的派生量跟随各自太阳是观感改动，留给 look。
+    if (!this._defaults) { setSun(LOOKS[1]?.sun || {}); this._snapshotDefaults(); }
+    setSun(shot.sun || {});
 
     // reset grade/atmo/sky to defaults, then apply shot overrides
     this._restoreDefaults();

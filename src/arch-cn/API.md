@@ -295,3 +295,57 @@ red = 宫墙红墙黄瓦（下碱青砖），grey = 青砖墙，white = 粉墙�
   不给时保持原来的"下碱青砖 + 红灰抹面"。`painting: 'wood'`：本色木梁枋（parts.js `paintedBeam` 新增 style 'wood'）。
 - **新材质键**（kit.js `materialFor`）：`thatch`（= `tile:thatch:thatch`，草顶、草脊、草帘等自制几何用）、`mud`（黄泥墙、土壁、泥路；aux.z = 地面高，
   墙脚返潮用，与 brick.js 相同的 `auxZGround` 约定）。
+
+## 大观园第 2 轮（arch，全部向后兼容；不传新参数时行为不变，例外见"默认值变化"）
+
+### 门窗木作颜色（buildHall / buildTower / 多边形楼阁）
+- `lattice: 'red'|'green'|'wood'|'black'`：槅扇 / 槛窗棂心的边框色（原只有 red / green）。`wood` = 本色木（金饰退为深色木线、无金属感），`black` = 黑漆。
+- `gauze: 'paper'|'rose'|'green'|'blue'|'white'`：窗纱 / 窗纸色。`rose` = 霞影纱"银红"（潇湘馆，第四十回"软烟罗"），`green` = 碧纱。
+- `woodColor: 'red'|'green'|'wood'|'black'|…`：槛框、门槛、横披框、廊内封板、走马板、实榻 / 板门的漆色键（原来一律朱红）。
+  默认：lattice 为 wood / black 时同色，否则 `red`（茅屋土壁 `wood`，同第 1 轮）。lattice 为 wood / black 或显式给 woodColor 时，
+  屋面望板与连檐也随之（不再露一道朱红）。
+- `columnColor: 'wood'` 已可用（本色柱）；buildPavilion 坐凳面、buildTower 坐凳楣子 / 挂落随 columnColor 'wood'。
+- **默认值变化**（简报要求）：`painting: 'plain'|'wood'`、茅草屋面、`columnColor: 'wood'` 或 `woodColor: 'wood'` 且未给 `lattice` 时，棂心默认 `wood`（不再是朱红边框）。
+  已显式写 `lattice: 'green'` 的不受影响。
+- 实现：不占图集。变体材质键 `painted:lf-<frame>-<gauze>`（kit.js → `leafMaterial()`，painted.js），着色器把纹素按"朱红边框 / 窗纸 / 金"
+  三基色分解后重组；每个用到的变体在合并后多 1 个 draw call。`red/green + paper` 仍是原来的 `painted`。
+- 完全"不施朱粉"（梁枋也不画）：`painting: 'wood'`（本色木梁枋、不出雀替）+ `columnColor: 'wood'`（lattice / woodColor 自动 wood）。
+  `painting: 'plain'` 的梁枋图集仍是"绿枋 + 朱红垫板"的素彩。
+
+### 开间与逐间门窗（buildHall；buildTower 的门窗同样支持数组）
+- 偶数开间：`bayList: [2.5, 2.5]`（完整开间表，自 -x 起，任意间数）或 `bays: 2|4|6`（偶数，配合 `bayWidth`，等宽）。
+  注意 `S.hall` 的 `n` 简写只出奇数间，偶数请直接传 `bayList`。偶数间没有明间：`mixed` 在 ≤3 间时全为门；匾额挂在中线（建议 `plaque: false`）。
+- 逐间门窗：`doors: { front: ['window', 'door', 'window'], back: 'windows' }`——数组按开间自 -x 起（站在正面看从左到右）；
+  元素取 `doors|windows|wall|open|gate`（单数 `door|window` 等价）；数组短于开间数时用最后一项。
+- 两山单独指定：`doors: { left: 'wall', right: ['windows', 'doors'] }`（缺省用 `sides`；数组按间自后向前；`left` = -x 山）。
+- `wallStyle: 'brick'|'white'|'mud'|'red'`：实墙开间（doors 'wall'）的墙身（与第 1 轮 `wallMat` 等价，`wallMat` 优先）。
+  `brick` = 一色水磨砖墙（蘅芜苑），`white` = 粉墙（下碱青砖），`mud` = 黄泥土壁（稻香村），`red` = 红灰抹面（原默认）。
+  硬山 / 悬山山墙：`mud` → 土壁，`white` → 粉山墙，其余青砖。槛墙仍为青砖（土壁屋为泥）。
+
+### 亭：对穿入口（buildPavilion）
+- `entrances: [0, 180]`：入口方向（度，0 = 正面 +Z，90 = +X 侧，180 = 背面），吸附到最近的边。入口边不设坐凳、台基出踏跺
+  （`platform.steps: 0` 时不出踏跺，如桥亭）。缺省 = 旧行为（只有 +Z 入口）。桥亭、廊亭用 `[0, 180]`；方亭三面入口 `[0, 90, 270]`。
+
+### 楼阁 / 榭：坐凳缺口（buildTower）
+- `seatsSkip: 'left' | ['left', 'back'] | [{ side: 'left', bay: 0 }, { side: 'front', bay: [0, 2] }]`：底层坐凳楣子在这些面（或面上的某几间）不设，
+  曲廊从山面接进榭时用。`side` 取 `front|back|left|right`（left = -x 山）；`bay` 序号：front/back 自 -x 起，left/right 自后（-z）向前。
+  正面明间（及 open 时背面明间）本来就不设坐凳。
+
+### 门楼（buildGate type 'menlou'）——砖砌过街门（暖香坞，第五十回）
+```js
+ARCH.buildGate({ type: 'menlou', width: 1.8, height: 2.7, span, thickness: 0.8, bodyH,
+  arch: 'round'|'flat', body: 'brick'|'white', doors: false, plaque: true, plaqueText: ['穿云', '度月'], tiles: 'grey', rng, detail, lod })
+```
+- 清水砖门垛（下碱略出）+ 半圆券门（青石券脸）或平口门（青石过梁）；券上**里外各嵌一方石匾**（青石边框、汉白玉匾心）；
+  上为砖仿木：砖枋 + 四角砖雕垂柱头 + 一排砖椽 + 三层冰盘檐；顶为灰筒瓦硬山（无正吻）、两山砖山尖。`doors: true` 出两扇本色板门。
+- 原点 = 门洞中心地面，外面朝 +Z。`userData.slots.plaque` = [外匾（facing 0）, 里匾（facing 180）]，带 `style: 'stone'`、`inset: true`、
+  `size`，给了 `plaqueText` 时带 `text`（道具代理按挂点画石刻字）。`userData.opening = { width, height, span, thickness }`；footprint `{hw, hd}`。
+- 通宽默认 门洞 + 2×1.05 m（1.8 m 门洞 → 3.9 m），两侧院墙接到 ±span/2。约 2.5 千三角形（preview）。
+- `S.gate(lx, lz, face, { type: 'menlou', plaqueText: [...] }, { slots: true })` 才会发布石匾挂点（S._place 默认不发布匾额）。
+
+### 其他
+- `buildRoof(kit, { wen: false })` 已有（不出正吻）；新增 kit 字段 `kit.roofWoodKey` / `kit.roofPaintKey`：望板连檐 / 椽头改用别的材质键（门楼用 'brick'）。
+- 导出（hall.js，供 tower/gate 内部用）：`joineryColors(kit, o, paint)`、`wallMatOf(o, kit)`、`bayKind(kind, i)`、`bayListOf(o)`；
+  painted.js：`leafMaterial(frame, gauze)`、`leafVariantName()`、`LEAF_FRAMES`、`LEAF_GAUZES`。
+- 测试：`--test arch_cn --params set=8 --view 0..7`（0 全景、1 一明两暗霞影纱 + 两间退步、2 本色正门 + 茅屋、3 对穿六角亭 + seatsSkip 榭、
+  4 砖门楼两式、5 沁芳亭桥栏杆、6 兽面特写、7 粉墙黑漆白纱）。

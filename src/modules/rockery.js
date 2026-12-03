@@ -28,7 +28,8 @@ export async function build(engine) {
   const t2 = performance.now();
   engine.registry.rockery = { ...info, instances: batch.count, tris: batch.tris + cz.tris, cuizhang: cz.info };
   console.log(`[rockery] library ${Math.round(t1 - t0)} ms, placement ${Math.round(t2 - t1)} ms; ${batch.count} stones, ${(batch.tris / 1e6).toFixed(2)} M tris; ` +
-    `rock ranges ${(cz.tris / 1e3).toFixed(0)} k tris ${cz.ms} ms; riffle stones ${info.riffles || 0}; revetment ${Math.round(info.revetLength)} m, shore clusters ${info.clusters}, hill faces ${info.bands}, peaks ${info.peaks}; scarps [${(info.scarps || []).join(", ")}]; revet styles ${JSON.stringify(info.revetStyles || {})}`);
+    `rock ranges ${(cz.tris / 1e3).toFixed(0)} k tris ${cz.ms} ms; riffle stones ${info.riffles || 0}; revetment ${Math.round(info.revetLength)} m, shore clusters ${info.clusters}, hill faces ${info.bands}, peaks ${info.peaks}; scarps [${(info.scarps || []).join(", ")}]; revet styles ${JSON.stringify(info.revetStyles || {})}; ` +
+    `qinfang groups ${info.qinfang || 0}, main hill bands ${info.mainHillBands || 0}, shrub slots ${info.shrubs || 0}${info.skipped ? '; skipped ' + info.skipped.join('; ') : ''}`);
 }
 
 // ------------------------------------------------------------------ 翠嶂与陡坎石壁（SDF 叠石山）

@@ -7,7 +7,8 @@ import { SHOTS } from '../world/shots.js';
 import { revetment, shoreCluster, taihuGroup, yellowBand, steps, yellowPile } from './compose.js';
 
 const { heightAt, waterSDF } = HF;
-const MY_TAGS = ['rock', 'revetment', 'rockery'];
+// 第 2 轮：'rockface'（翠嶂与陡坎 SDF 石壁的占地）也是自己的——第 1 轮漏了它，凸碧南坎的坎脚落石全被自己的石壁挡掉（0/33）
+const MY_TAGS = ['rock', 'revetment', 'rockery', 'rockface'];
 
 /** 到能大致看见 p 的最近镜头的距离（athenaion boulders.js 同款） */
 export function camDist(x, y, z, shots = SHOTS) {
@@ -173,6 +174,112 @@ function revetStyle(x, z) {
   return 'natural';
 }
 
+// ------------------------------------------------------------------ 沁芳闸下跌水的石槛（第 2 轮）
+// 第十六回会芳园活水"从那墙下引入"、第十七回宝玉题"沁芳闸"：闸内一段高水，在一道青石槛上齐齐泻下，
+// 槛下几块卧石承水、两侧护石。水帘与闸内高水由 water 模块按同一 RIFFLES 项（fall > 0）生成。
+function weirSill(engine, batch, rng, R, reg) {
+  const nx = -R.tz, nz = R.tx;                 // 横跨溪面
+  const half = R.width / 2 + 1.1;
+  const yaw = Math.atan2(-nz, nx);             // 局部 +x 对齐横向
+  const placed = [];
+  let c = -half;
+  while (c < half) {
+    const Ls = rng.range(0.85, 1.35);
+    const cc = Math.min(half, c + Ls / 2);
+    const x = R.x + nx * cc, z = R.z + nz * cc;
+    const g = heightAt(x, z);
+    const top = R.fall + rng.range(0.03, 0.09);
+    if (g < top + 0.25) {
+      const v = batch.pick('qing', Ls, 0.6, 0.8, rng);
+      const b = batch.box('qing', v);
+      const yb = Math.min(g, -0.1) - 0.15;
+      batch.add('qing', v, [x, yb, z], yaw + rng.range(-0.04, 0.04), [Ls / (b.max.x - b.min.x), (top - yb) / Math.max(0.05, b.max.y), 0.85 / (b.max.z - b.min.z)], [rng.range(-0.02, 0.02), rng.range(-0.02, 0.02)]);
+      placed.push({ x, z, r: Ls * 0.5 });
+    }
+    c += Ls * rng.range(0.93, 0.99);
+  }
+  // 槛下承水卧石（顶面略出水）与两侧护石
+  for (let i = 0; i < 7; i++) {
+    const cc = rng.range(-R.width / 2 + 0.4, R.width / 2 - 0.4), a = rng.range(0.9, 2.4);
+    const x = R.x + nx * cc + R.tx * a, z = R.z + nz * cc + R.tz * a;
+    const v = rng.int(0, 99), set = rng.chance(0.5) ? 'taihuLump' : 'qing', b = batch.box(set, v);
+    const sz = rng.range(0.45, 0.85), k = sz / Math.max(b.max.x - b.min.x, b.max.z - b.min.z);
+    const g = heightAt(x, z), top = rng.range(0.05, 0.22);
+    batch.add(set, v, [x, g - 0.1, z], rng.range(0, Math.PI * 2), [k, Math.max(k * 0.6, (top - g + 0.1) / Math.max(0.1, b.max.y)), k], [rng.range(-0.1, 0.1), rng.range(-0.1, 0.1)]);
+    placed.push({ x, z, r: sz * 0.5 });
+  }
+  for (const sgn of [-1, 1]) for (const a of [-0.6, 0.8]) {
+    const cc = sgn * (R.width / 2 + 0.7), x = R.x + nx * cc + R.tx * a, z = R.z + nz * cc + R.tz * a;
+    const v = batch.pick('huang', 1.6, 1.1, 1.0, rng), b = batch.box('huang', v);
+    const g = Math.min(heightAt(x, z), 0.2);
+    batch.add('huang', v, [x, g - 0.35, z], yaw + rng.range(-0.3, 0.3), [1.5 / (b.max.x - b.min.x), 1.5 / Math.max(0.05, b.max.y), 1.0 / (b.max.z - b.min.z)], [rng.range(-0.06, 0.06), rng.range(-0.06, 0.06)]);
+    placed.push({ x, z, r: 0.8 });
+  }
+  reg(placed, 'rock');
+}
+
+// ------------------------------------------------------------------ 主山（凸碧山庄）石景与灌丛位（第 2 轮）
+// 第七十六回"凸碧山庄……山之高脊"：主山是土山，南坡有凸碧南坎石壁；其余坡面原是光秃草坡。
+// 这里沿等高线嵌入几段横纹黄石露头（顺坡埋进约一半），石脚、石端推 herb（蕨、香草）与灌丛挂点（specimen_tree 'shrub'），
+// 坡上再按团块噪声撒一批灌丛位，让 vegetation / flora 在坡上长出层次。上山的蹬道是 longcui 的 4 条（这里只避让）。
+const MAIN_HILL = 3;   // layout.HILLS 中主山的序号
+function mainHillStones(engine, batch, info, reg, lod, ground) {
+  const h = L.HILLS[MAIN_HILL];
+  if (!h) return;
+  const [cx, cz, r, hh, st = 1] = h;
+  const rng = engine.rng('rockery-mainhill');
+  const rMax = r * Math.max(1, st) * 1.7;
+  const scarpPts = (HF.scarpLines ? HF.scarpLines() : []).flatMap((sc) => sc.pts);
+  const nearScarpLine = (x, z, d) => scarpPts.some((p) => Math.hypot(x - p.x, z - p.z) < d);
+  const onPlateau = (x, z) => (HF.plateauSD ? HF.plateauSD(x, z) < 3 : false);
+  const sl = engine.slots;
+  const shrub = (x, z, size) => {
+    if (waterSDF(x, z) < 2 || onPlateau(x, z) || occupied(engine, x, z, 1.2) || !engine.footprints.isFree(x, z, 0.9)) return false;
+    (sl.specimen_tree ||= []).push({ pos: [x, heightAt(x, z), z], facing: 0, size, tag: 'shrub', species: 'shrub' });
+    info.shrubs = (info.shrubs || 0) + 1;
+    return true;
+  };
+  // 石露头：[方位（罗盘度）, 高度比例, 弧长]
+  const SPOTS = [[202, 0.34, 14], [158, 0.44, 11], [236, 0.3, 16], [128, 0.3, 13], [252, 0.58, 9], [112, 0.55, 10], [300, 0.4, 12], [62, 0.42, 12],
+    [184, 0.62, 10], [196, 0.7, 9], [170, 0.66, 8], [214, 0.5, 10], [146, 0.6, 9]];
+  for (const [az, lv, len] of SPOTS) {
+    const line = contourLine(engine, cx, cz, (az * Math.PI) / 180 + rng.range(-0.08, 0.08), hh * lv, rMax, len).filter((p) => !nearScarpLine(p.x, p.z, 4.5) && !onPlateau(p.x, p.z));
+    if (line.length < 5) continue;
+    const mid = line[line.length >> 1];
+    const lodB = lod(mid.x, mid.z);
+    reg(yellowBand(batch, rng, line, { ground, lod: () => lodB, tiers: rng.int(1, 2), cave: null, height: [0.55, 1.05], wide: 1.45, sink: 0.45, trim: 1.4 }), 'rockface');
+    info.bands++; info.mainHillBands = (info.mainHillBands || 0) + 1;
+    // 石脚蕨草、石端灌丛（石露头两头与上沿各一两丛）
+    for (const p of [line[0], line[line.length - 1]]) shrub(p.x + p.nx * rng.range(-0.5, 0.8) - p.nz * rng.range(-1, 1), p.z + p.nz * rng.range(-0.5, 0.8) + p.nx * rng.range(-1, 1), rng.range(1.3, 2.0));
+    const up = line[rng.int(0, line.length - 1)];
+    shrub(up.x - up.nx * rng.range(2.2, 3.5), up.z - up.nz * rng.range(2.2, 3.5), rng.range(1.1, 1.7));
+    for (let k = 0; k < line.length; k += 4) {
+      const p = line[k];
+      const x = p.x + p.nx * rng.range(1.3, 2.2), z = p.z + p.nz * rng.range(1.3, 2.2);
+      (sl.herb ||= []).push({ pos: [x, heightAt(x, z), z], size: rng.range(1.2, 1.8), tag: 'herb', kind: rng.chance(0.6) ? 'fern' : 'fragrant' });
+    }
+  }
+  // 坡上零散的黄石小堆（2–3 处）
+  for (let k = 0, n = 0; k < 20 && n < 3; k++) {
+    const th = rng.range(0, Math.PI * 2), rr = rng.range(0.35, 0.7) * r * (Math.abs(Math.sin(th)) * (st - 1) + 1);
+    const x = cx + Math.sin(th) * rr, z = cz - Math.cos(th) * rr;
+    if (waterSDF(x, z) < 4 || onPlateau(x, z) || nearScarpLine(x, z, 6) || occupied(engine, x, z, 2.2)) continue;
+    reg(yellowPile(batch, rng, x, z, { ground, height: rng.range(1.2, 1.9), lod: lod(x, z) }), 'rockery');
+    n++;
+  }
+  // 坡面灌丛位：团块噪声决定疏密（一丛丛，不均匀撒）；坡脚与山腰多、山脊少
+  const nGrid = 3.2;
+  for (let gz = cz - rMax; gz <= cz + rMax; gz += nGrid) for (let gx = cx - rMax; gx <= cx + rMax; gx += nGrid) {
+    const x = gx + rng.range(-1.2, 1.2), z = gz + rng.range(-1.2, 1.2);
+    const hv = hillH(x, z) / hh;
+    if (hv < 0.1 || hv > 0.8) { rng.random(); continue; }
+    const clump = 0.5 + 0.5 * Math.sin(x * 0.21 + 1.3) * Math.cos(z * 0.17 - 0.4) + 0.25 * Math.sin((x + z) * 0.43);
+    if (rng.random() > 0.38 * Math.max(0, clump - 0.35)) continue;
+    if (nearScarpLine(x, z, 4)) continue;
+    shrub(x, z, rng.range(1.0, 1.9));
+  }
+}
+
 // ------------------------------------------------------------------ 主流程
 export function buildWorldRockery(engine, batch) {
   const fpr = engine.footprints;
@@ -199,8 +306,15 @@ export function buildWorldRockery(engine, batch) {
       reg(yellowPile(batch, rng, x, z, { ground: gnd, height: H, lod: 0 }));
     } else if (s.kind === 'lump') {
       reg(shoreCluster(batch, rng, x, z, { ground: gnd, toWater: () => [1, 0], lod: () => 0, kind: 'taihu', scale: H / 1.4 }));
+    } else if (H >= 5) {
+      // 第 2 轮：5 m 以上的主峰用"玲珑"大峰变体（多孔透漏），四面群绕更多更大的配石与小峰（蘅芜苑"插天的大玲珑山石"）
+      reg(taihuGroup(batch, rng, x, z, { ground: gnd, height: H, lod: 0, yaw, set: 'taihuGrand', variant: rng.int(0, 99),
+        companions: Math.max(s.companions ?? 0, rng.int(5, 8)), compScale: [0.14, 0.3], subPeaks: H >= 7 ? rng.int(2, 3) : 1 }));
+    } else if (s.kind === 'group') {
+      // 第 2 轮：'group' 群石——配石更多、更大，另配一两座小峰
+      reg(taihuGroup(batch, rng, x, z, { ground: gnd, height: H, lod: 0, yaw, companions: Math.max(s.companions ?? 0, rng.int(4, 7)), compScale: [0.26, 0.55], subPeaks: rng.int(1, 2) }));
     } else {
-      reg(taihuGroup(batch, rng, x, z, { ground: gnd, height: H, lod: 0, yaw, companions: s.companions ?? (s.kind === 'group' ? rng.int(2, 4) : rng.int(0, 2)) }));
+      reg(taihuGroup(batch, rng, x, z, { ground: gnd, height: H, lod: 0, yaw, companions: s.companions ?? rng.int(0, 2) }));
     }
     info.slots++;
   });
@@ -209,8 +323,8 @@ export function buildWorldRockery(engine, batch) {
   // 第十七回"白石崚嶒，或如鬼怪，或如猛兽，纵横拱立"。c 中心、n 峰数、h 高度范围、spread 半宽；clear：峰前空地登记 'rockery'
   const CZC = L.SITES.cuizhang.center;
   const PEAK_SITES = [
-    { c: [CZC[0] - 31, CZC[1] + 2], n: 3, h: [2.4, 4.2], spread: [6, 3], ring: false },
-    { c: [CZC[0] + 31, CZC[1] + 1], n: 3, h: [2.4, 4.4], spread: [6, 3], ring: false },
+    { c: [CZC[0] - 36, CZC[1] + 2], n: 3, h: [2.8, 4.6], spread: [6, 3], ring: false },   // 第 2 轮：翠嶂加宽，两翼峰石外移 5 m
+    { c: [CZC[0] + 36, CZC[1] + 1], n: 3, h: [2.8, 4.8], spread: [6, 3], ring: false },
   ];
   PEAK_SITES.forEach((site, si) => {
     const rng = engine.rng('rockery-peaks-' + si);
@@ -233,6 +347,37 @@ export function buildWorldRockery(engine, batch) {
     if (placed) fpr.addRect(site.c[0], site.c[1], site.spread[0] + 3, site.spread[1] + 3, 0, 'rockery');
     if (placed && site.clear) fpr.addRect(site.clear[0], site.clear[1], site.clear[2], site.clear[3], 0, 'rockery');
   });
+
+  // ---------------- 2b. 沁芳亭桥东侧两岸叠石（第 2 轮，镜头 2；ref2 桥右侧中景是大片叠石与桃花）
+  // 第十七回"清溪泻雪，石磴穿云"：桥东北岸一组太湖石峰（镜头 2 画面中右的中景），东南岸近处几组矮峰与卧石、临水点石，
+  // 后面一小堆黄石；都在桥亭右侧与前景两角，不挡桥与亭（镜头 2 的 hero 点在 x = 0 一线）
+  {
+    const rng = engine.rng('rockery-qinfang-se');
+    const GROUPS = [
+      // 东北岸（溪北，湖滨土路以北）：主峰组
+      { at: [16.5, 88.4], H: 3.9, comp: 5, sub: 2 }, { at: [22, 87.4], H: 3.0, comp: 3, sub: 1 },
+      { at: [27.5, 86.4], H: 2.4, comp: 3, sub: 0 }, { at: [12.5, 89.8], H: 2.0, comp: 2, sub: 0 },
+      // 东南岸（溪南，水边与土路之间）：近景的矮峰
+      { at: [20, 110.6], H: 1.9, comp: 2, sub: 0 }, { at: [24.6, 108.3], H: 1.6, comp: 2, sub: 0 },
+    ];
+    for (const G of GROUPS) {
+      const [x, z] = G.at;
+      if (waterSDF(x, z) < 1.0 || occupied(engine, x, z, Math.min(0.9, G.H * 0.3))) { (info.skipped ||= []).push(`qf ${x},${z}: ` + engine.footprints.query(x, z, G.H * 0.3).map((h) => h.tag).join('/')); continue; }
+      reg(taihuGroup(batch, rng, x, z, { ground, height: G.H, lod: 0, companions: G.comp, compScale: [0.2, 0.42], subPeaks: G.sub }));
+      info.peaks++; info.qinfang = (info.qinfang || 0) + 1;
+    }
+    for (const [x, z, sc] of [[22.6, 108.2, 1.0], [25.4, 107.3, 1.2], [30.5, 107.6, 0.9], [17.4, 109.6, 0.8], [15.5, 97.2, 1.1], [21, 97, 0.9], [27, 96, 1.2]]) {
+      if (occupied(engine, x, z, 0.8)) continue;
+      reg(shoreCluster(batch, rng, x, z, { ground, toWater: toWaterFn, lod: () => 0, kind: 'taihu', scale: sc }));
+    }
+    if (!occupied(engine, 31, 117.5, 1.5)) reg(yellowPile(batch, rng, 31, 117.5, { ground, height: 1.6, lod: 0 }));
+    fpr.addRect(20, 87.5, 9, 2.5, 0, 'rockery');
+    // 石间蕨草、石脚香草（flora 消费）；北岸峰后两丛灌木、一株桃（ref2 叠石间的桃花）
+    for (const [x, z, sp, sz] of [[19.5, 84.6, 'shrub', 1.6], [25.5, 83.8, 'shrub', 1.3], [13.5, 85.6, 'peach', 6.5]]) {
+      if (waterSDF(x, z) > 2 && fpr.isFree(x, z, 1)) (engine.slots.specimen_tree ||= []).push({ pos: [x, heightAt(x, z), z], facing: 0, size: sz, tag: sp, species: sp });
+    }
+    for (const [x, z] of [[22.4, 109.6], [26, 107.8], [19, 90.2], [24.5, 89.5], [14.5, 91.6]]) (engine.slots.herb ||= []).push({ pos: [x, heightAt(x, z), z], size: 1.3, tag: 'herb', kind: rng.chance(0.5) ? 'fern' : 'fragrant' });
+  }
 
   // ---------------- 3. 岸线：青石驳岸 + 湖岸点石
   // 优先使用 terrain 登记的岸线（每点带驳岸权重，与地形着色一致）；没有时自己追踪 waterSDF = 0
@@ -298,6 +443,7 @@ export function buildWorldRockery(engine, batch) {
   // ---------------- 3b. 石矶：溪中横卧的一道石（第十七回"一带清流……曲折泻于石隙之下"）
   (HF.RIFFLES || []).forEach((R, ri) => {
     const rng = engine.rng('rockery-riffle-' + ri);
+    if (R.fall > 0) { weirSill(engine, batch, rng, R, reg); info.riffles = (info.riffles || 0) + 1; return; }
     const nx = -R.tz, nz = R.tx;   // 横向
     const half = R.width / 2 + 0.6;
     const placed = [];
@@ -359,11 +505,15 @@ export function buildWorldRockery(engine, batch) {
   });
   const nearScarp = (x, z) => scarps.some((sc) => { const m = sc.pts[sc.pts.length >> 1]; return Math.hypot(x - m.x, z - m.z) < sc.pts.length * 0.6 + 18; });
 
+  // ---------------- 4a'. 主山（凸碧）：多段黄石露头 + 灌丛位（第 2 轮）
+  mainHillStones(engine, batch, info, reg, lod, ground);
+
   // ---------------- 4. 土山：黄石石面（含山洞）+ 蹬道
   const camShots = SHOTS;
   L.HILLS.forEach((h, hi) => {
     const [cx, cz, r, hh, st = 1] = h;
     if (hh < 6 || r < 14) return; // 小土阜不做石面
+    if (hi === MAIN_HILL) return;  // 主山另做（mainHillStones）
     if (Math.hypot(cx - CZC[0], cz - CZC[1]) < 12) return; // 翠嶂山芯：整座叠石山另做（cuizhang.js）
     const rng = engine.rng('rockery-hill-' + hi);
     // 朝向：优先朝向看得见它的近镜头，否则朝向最近的水面

@@ -487,3 +487,51 @@ Object.assign(BARK, {
   banana: { a: '#8a9a52', b: '#5e7036', c: '#4a4428', lichen: '#8a7448', scale: [3.0, 0.35], plates: 0.0, rough: 0.55 },
 });
 Object.assign(BB_SHAPES, { crabapple: 1, pear: 1, apricot: 1, plum: 1, osmanthus: 1, magnolia: 6, banana: 5 });
+
+// ---------------------------------------------------------------- 第 2 轮 flora 追加：竹秆材质
+// 竹秆（bamboo.js 的竿）：每竿一色——青绿（新竿）/ 黄绿 / 老竿灰绿（vFol.z = 每竿随机数）；
+// 节环深色略凸，节下一圈白粉；节间纵向细纹；下部在冠荫里偏暗（vFol.x）。节距 0.26–0.36 m（vAux.y = 沿竿米数）。
+const CULM_COLOR = /* glsl */ `
+vec2 b = vAux;
+float s = vFol.z;
+vec3 c = mix(uBarkA, uBarkB, smoothstep(0.25, 0.75, s));
+c = mix(c, uLichen, step(0.86, s) * 0.8);
+float L = uNodes * (0.85 + 0.3 * fract(s * 7.13));
+float f = fract(b.y / L);
+c *= 0.9 + 0.1 * cgVnoise2(vec2(b.x * 60.0, b.y * 2.0)) + 0.06 * cgVnoise2(vec2(b.x * 9.0, b.y * 0.7) + s * 13.0);
+c *= 1.0 - 0.42 * (1.0 - smoothstep(0.0, 0.02, f));
+c *= 1.0 + 0.12 * (1.0 - smoothstep(0.0, 0.05, abs(f - 0.035)));
+c = mix(c, uBarkC, 0.4 * smoothstep(0.9, 0.995, f));
+c *= mix(0.5, 1.0, clamp(vFol.x, 0.0, 1.0));
+diffuseColor.rgb = c;
+`;
+const CULM_HEAD = /* glsl */ `
+varying vec4 vFol;
+varying vec2 vAux;
+uniform vec3 uBarkA;
+uniform vec3 uBarkB;
+uniform vec3 uBarkC;
+uniform vec3 uLichen;
+uniform float uNodes;
+`;
+/** 竹秆材质（第 2 轮 flora）：a 青绿、b 黄绿、c 节下白粉、lichen 老竿灰绿 */
+export function bambooCulmMaterial() {
+  const key = 'bark:bamboo-culm';
+  if (_cache.has(key)) return _cache.get(key);
+  const m = proceduralMaterial({
+    name: 'bark-bamboo-culm',
+    params: { color: 0xffffff, roughness: 0.42, metalness: 0 },
+    uniforms: {
+      uWindTime: WIND.uWindTime, uWindAmp: WIND.uWindAmp,
+      uBarkA: { value: srgbVec('#56783a') }, uBarkB: { value: srgbVec('#98a04e') }, uBarkC: { value: srgbVec('#b4b8a0') },
+      uLichen: { value: srgbVec('#7c805e') }, uNodes: { value: 0.31 },
+    },
+    vertexHead: VERT_HEAD,
+    vertexPre: VERT_WIND,
+    head: CULM_HEAD,
+    color: CULM_COLOR,
+    ao: 'cgAO = mix(0.55, 1.0, clamp(vFol.x, 0.0, 1.0));',
+  });
+  _cache.set(key, m);
+  return m;
+}

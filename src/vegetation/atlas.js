@@ -51,15 +51,18 @@ function mixHex(a, b, t, j = 0) {
 
 /** 用图集里已画好的小枝“盖章”拼出不透明的密实叶面（树冠内部/叶团用） */
 function stampPatch(ctx, src, cell, sprayCells, rng, o) {
-  const [ox, oy] = cellXY(cell);
+  const [ox, oy0] = cellXY(cell);
+  // 第 2 轮：o.rows = [v0, v1]（0..1）只铺格子的一段（一格分上下两半各作一种密实面）
+  const [r0, r1] = o.rows || [0, 1];
+  const oy = oy0 + r0 * CELL, CH = (r1 - r0) * CELL;
   ctx.save();
-  ctx.beginPath(); ctx.rect(ox, oy, CELL, CELL); ctx.clip();
-  ctx.fillStyle = o.bg; ctx.fillRect(ox, oy, CELL, CELL);
+  ctx.beginPath(); ctx.rect(ox, oy, CELL, CH); ctx.clip();
+  ctx.fillStyle = o.bg; ctx.fillRect(ox, oy, CELL, CH);
   const n = o.count || 70;
   for (let i = 0; i < n; i++) {
     const t = i / n; // 越晚画越靠前、越亮
     const sc = (o.scale || 0.42) * (0.75 + rng.random() * 0.5);
-    const x = ox + rng.random() * CELL, y = oy + rng.random() * CELL;
+    const x = ox + rng.random() * CELL, y = oy + rng.random() * CH;
     const s = sprayCells[Math.floor(rng.random() * sprayCells.length)];
     const [sx, sy] = cellXY(s);
     ctx.save();
@@ -258,7 +261,8 @@ function drawTwig(ctx, cell, rng, kind, blossom = 0) {
     }
     const e = t.pts[t.pts.length - 1];
     if (!P.compound && !P.spur && !BL.noLeaves) leaves.push({ x: e[0], y: e[1], a: t.a + (rng.random() - 0.5) * 0.3, L: P.L[1] * 0.8, W: P.L[1] * 0.8 * P.W, under: false, z: 1 });
-    if (blossom > 0) for (let k = 0; k < 2; k++) flowers.push({ x: e[0] + (rng.random() - 0.5) * 20, y: e[1] + rng.random() * 16, r: 10 + rng.random() * 5, a: t.a });
+    // 第 2 轮：枝梢的花也按花量取舍（原来每个枝梢必有两朵，花量参数几乎不起作用，海棠近看一片粉）
+    if (blossom > 0) for (let k = 0; k < 2; k++) if (!BL.style || rng.chance(Math.min(1, blossom * 3))) flowers.push({ x: e[0] + (rng.random() - 0.5) * 20, y: e[1] + rng.random() * 16, r: 10 + rng.random() * 5, a: t.a });
   }
   leaves.sort((a, b) => a.z - b.z);
   // 花在叶前还是叶后：带 style 的花木图集按 z 与叶片交错（一部分花藏在叶后，不是一层贴纸）
@@ -689,11 +693,20 @@ export function debugAtlasCanvas(which) {
 //   0,1 西府海棠小枝（0 花多，1 叶多）   2,3 梨（白花簇）       4,5 杏（花将谢 + 新叶）
 //   6   梅 / 玉兰的新叶小枝               7   红梅（雪景：无叶，花贴枝）
 //   8   桂花（对生革质叶）                9   芭蕉叶片（竖放：下缘为叶基，上缘为叶尖；中脉居中；撕裂为透明）
-//   10  海棠密实面  11 梨密实面  12 杏密实面  13 新叶密实面（梅/玉兰）  14 桂花密实面  15 芭蕉密实面
+//   10  海棠密实面  11 梨密实面  12 杏密实面  13 上半：新叶密实面（梅/玉兰），下半：红梅密实面（第 2 轮，雪景）
+//   14 桂花密实面  15 芭蕉密实面
+// 第 2 轮 flora：海棠花量减少、多露新叶（近看不再是一片粉）；杏花偏粉红（"如喷火蒸霞"）；格 13 分上下两半，补红梅密实面。
 export const BLOOM = {
   crabapple: [0, 1], pear: [2, 3], apricot: [4, 5], plum: [6], magnolia: [6], plumRed: [7], osmanthus: [8], banana: 9,
   crabapplePatch: 10, pearPatch: 11, apricotPatch: 12, plumPatch: 13, magnoliaPatch: 13, osmanthusPatch: 14, bananaPatch: 15,
 };
+/** 第 2 轮：格 13 的上下两半（uv 矩形；v0 为画布上沿，与 cellRect 一致） */
+export function halfRect(cell, half, inset = 0.08) {
+  const cx = cell % GRID, cy = Math.floor(cell / GRID), s = 1 / GRID;
+  const v0 = cy * s + (half ? 0.5 : 0) * s, v1 = v0 + 0.5 * s;
+  return [cx * s + inset * s, v0 + inset * 0.5 * s, (cx + 1) * s - inset * s, v1 - inset * 0.5 * s];
+}
+export const BLOOM_RECT = { leafNew: halfRect(13, 0), plumRed: halfRect(13, 1) };
 Object.assign(TWIG, {
   crabapple: { L: [34, 48], W: 0.45, shape: 'ovate', top: ['#2a4818', '#6c963a'], bot: ['#5e7448', '#94a876'], underP: 0.2, wood: '#4a3028', gap: [10, 14], ang: [0.4, 0.9], depth: 3, pairs: false },
   pear: { L: [38, 52], W: 0.55, shape: 'ovate', top: ['#284618', '#689438'], bot: ['#5c7248', '#92a676'], underP: 0.2, wood: '#3e3228', gap: [11, 15], ang: [0.4, 0.9], depth: 3, pairs: false },
@@ -723,7 +736,7 @@ function drawBloom(ctx, f, style, rng) {
   };
   const r = f.r * (style === 'plumRed' ? 1 : 0.68);
   if (style === 'crabapple') {
-    const n = 2 + rng.int(0, 3);
+    const n = 2 + rng.int(0, 1);
     for (let k = 0; k < n; k++) {
       // 长梗：自着生点向外下垂（"丝垂翠缕"）
       const a = Math.PI + (rng.random() - 0.5) * 2.2, L = r * (1.6 + rng.random() * 1.4);
@@ -748,8 +761,10 @@ function drawBloom(ctx, f, style, rng) {
     const n = 1 + (rng.chance(0.4) ? 1 : 0);
     for (let k = 0; k < n; k++) {
       const x = f.x + (rng.random() - 0.5) * r, y = f.y + (rng.random() - 0.5) * r;
-      ctx.fillStyle = '#8a2a28'; ctx.beginPath(); ctx.arc(x, y, r * 0.3, 0, 6.28); ctx.fill(); // 红萼
-      petals(x, y, r * 1.05, '#fce6e6', '#eaa2b0', '#d8b050', '#b06a40');  // 粉白到粉红（"如喷火蒸霞"）
+      ctx.fillStyle = '#a42630'; ctx.beginPath(); ctx.arc(x, y, r * 0.34, 0, 6.28); ctx.fill(); // 红萼
+      // 第 2 轮：偏粉红（"如喷火蒸霞"）；约三成是含苞或初开的胭脂红小花
+      if (rng.chance(0.3)) { ctx.fillStyle = mixHex('#c8304a', '#e0607a', rng.random()); ctx.beginPath(); ctx.arc(x, y, r * 0.5, 0, 6.28); ctx.fill(); }
+      else petals(x, y, r * 1.05, '#f4c2d0', '#d8628a', '#d8b050', '#b06a40');
     }
   } else if (style === 'plumRed') {
     const n = 1 + (rng.chance(0.5) ? 1 : 0);
@@ -818,22 +833,23 @@ export function bloomAtlas() {
   const cv = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
   const ctx = cv.getContext('2d');
   const rng = new RNG('hlm-bloom-atlas-v1');
-  drawTwig(ctx, 0, rng, 'crabapple', { amt: 0.34, style: 'crabapple' });
-  drawTwig(ctx, 1, rng, 'crabapple', { amt: 0.14, style: 'crabapple' });
+  drawTwig(ctx, 0, rng, 'crabapple', { amt: 0.15, style: 'crabapple' });
+  drawTwig(ctx, 1, rng, 'crabapple', { amt: 0.04, style: 'crabapple' });
   drawTwig(ctx, 2, rng, 'pear', { amt: 0.36, style: 'pear' });
   drawTwig(ctx, 3, rng, 'pear', { amt: 0.16, style: 'pear' });
-  drawTwig(ctx, 4, rng, 'apricot', { amt: 0.3, style: 'apricot' });
-  drawTwig(ctx, 5, rng, 'apricot', { amt: 0.07, style: 'apricot' });
+  drawTwig(ctx, 4, rng, 'apricot', { amt: 0.42, style: 'apricot' });
+  drawTwig(ctx, 5, rng, 'apricot', { amt: 0.16, style: 'apricot' });
   drawTwig(ctx, 6, rng, 'plum', 0);
   drawTwig(ctx, 7, rng, 'plumRed', { amt: 0.9, style: 'plumRed', noLeaves: true });
   drawTwig(ctx, 8, rng, 'osmanthus', 0);
   drawBananaBlade(ctx, 9, rng);
   const src = makeCanvas(ATLAS_SIZE, ATLAS_SIZE);
   src.getContext('2d').drawImage(cv, 0, 0);
-  stampPatch(ctx, src, BLOOM.crabapplePatch, [0, 1, 1], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.crabapplePatch, [0, 1, 1, 1], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
   stampPatch(ctx, src, BLOOM.pearPatch, [2, 3, 3], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
   stampPatch(ctx, src, BLOOM.apricotPatch, [4, 5, 5], rng, { bg: '#1e2a12', count: 80, scale: 0.5, rot: 2.5 });
-  stampPatch(ctx, src, BLOOM.plumPatch, [6], rng, { bg: '#16220e', count: 80, scale: 0.5, rot: 2.5 });
+  stampPatch(ctx, src, BLOOM.plumPatch, [6], rng, { bg: '#16220e', count: 44, scale: 0.5, rot: 2.5, rows: [0, 0.5] });
+  stampPatch(ctx, src, BLOOM.plumPatch, [7], rng, { bg: '#2a120e', count: 60, scale: 0.42, rot: 2.5, rows: [0.5, 1] });
   stampPatch(ctx, src, BLOOM.osmanthusPatch, [8], rng, { bg: '#0c160a', count: 90, scale: 0.5, rot: 2.5 });
   stampPatch(ctx, src, BLOOM.bananaPatch, [9], rng, { bg: '#2a4814', count: 40, scale: 0.8, rot: 3.0 });
   _bloom = buildTexture(cv, 0.5, [10, 11, 12, 13, 14, 15]);

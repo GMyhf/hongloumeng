@@ -27,3 +27,11 @@ src/materials/foliage.js         foliageMaterials(species, atlas)、barkMaterial
 
 雪景开关：engine.registry.plumBloom = true（或 URL ?plumBloom=1），在 vegetation 构建前设置 → 梅（plum）画成满枝红梅、无叶。
 镜头保护（第 1 轮）：除低机位视线走廊外，机位 < 150 m 的俯视镜头前景（0.6 × 视距内）中间约 45% 画幅不种随机树；挂点树不受影响。
+
+第 2 轮（flora）追加，签名不变：
+  bamboo.js 重写：下部约一半只见竹秆（竹节、每竿青绿 / 黄绿 / 老竿），叶簇集中在上部；竹秆材质 foliage.js 的 bambooCulmMaterial()。
+  trees.js：SPEC 可选 patchRect（叶团密实面 uv 矩形，覆盖 patch 格）、shell（冠壳叶簇的最低仰角）、droop（外缘叶卡下垂比例）。
+            西府海棠改为直立枝、伞形扁冠、外缘下垂（"其势若伞，丝垂翠缕"）。
+  atlas.js：BLOOM_RECT = { leafNew, plumRed }（格 13 上半新叶 / 下半红梅密实面）；halfRect(cell, half)。
+            海棠花量减少（枝梢花也按花量取舍），杏花偏粉红。
+  scatter.js：registry.frameTrees 的树种先按 ALIAS / ALIAS_FALLBACK 解析（'杏'、'haitang' 等别名可用）；蘅芜苑台地内不种灌木。

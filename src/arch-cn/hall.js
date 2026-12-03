@@ -4,7 +4,7 @@ import { Kit } from './kit.js';
 import { buildRoof } from './roof.js';
 import { platform, column, paintedBeam, queti, dougongGeometry, PI } from './parts.js';
 import { box, polygon, lathe, clamp, lerp } from './geom.js';
-import { atlasRect } from '../materials/painted.js';
+import { atlasRect, leafVariantName } from '../materials/painted.js';
 import { tileSpec } from '../materials/glazed.js';
 import { RNG } from '../core/rng.js';
 import { buildTower } from './tower.js';
@@ -24,6 +24,50 @@ export function tileKeyOf(tiles) {
   return `tile:${t.field}:${t.edge}`;
 }
 const BEASTS = { none: 1, sandou: 3, wucai: 5, qicai: 7 };
+
+// 第 2 轮（大观园）：wallStyle 名 → 墙身材质键
+const WALL_STYLE = { brick: 'brick', grey: 'brick', shuimo: 'brick', white: 'whitewall', fen: 'whitewall', mud: 'mud', red: 'redwall' };
+export function wallMatOf(o, kit) {
+  if (o.wallMat) return o.wallMat;
+  if (o.wallStyle) return WALL_STYLE[o.wallStyle] || o.wallStyle;
+  return /thatch/.test(kit.tileKey || '') ? 'mud' : undefined;
+}
+/**
+ * 第 2 轮（大观园）：门窗木作颜色。写到 kit（fillBay / gateLeaves 读），返回槅扇图集序号基数（0 朱红 / 4 绿）。
+ *   lattice: 'red'|'green'|'wood'|'black'（棂心边框）；默认 'red'，painting 'plain'/'wood'、茅草屋面、columnColor 'wood' 时默认 'wood'
+ *   gauze: 'paper'|'rose'|'green'|'blue'|'white'（窗纱 / 窗纸色）
+ *   woodColor: 槛框、走马板、封板的漆色键（'red'|'green'|'wood'|'black'…）；默认 lattice 为 wood/black 时同色，否则 'red'（土壁茅屋 'wood'）
+ */
+export function joineryColors(kit, o, paint) {
+  const thatch = /thatch/.test(kit.tileKey || '');
+  const lat = o.lattice || (paint === 'plain' || paint === 'wood' || thatch || o.columnColor === 'wood' || o.woodColor === 'wood' ? 'wood' : 'red');
+  const gauze = typeof o.gauze === 'string' ? o.gauze : 'paper';
+  let base = 0;
+  if ((lat === 'red' || lat === 'green') && gauze === 'paper') { kit.leafKey = 'painted'; base = lat === 'green' ? 4 : 0; }
+  else kit.leafKey = 'painted:' + leafVariantName(lat, gauze);
+  kit.woodKey = o.woodColor || (lat === 'wood' || lat === 'black' ? lat : kit.wallMat === 'mud' ? 'wood' : 'red');
+  // 素作（棂心本色 / 黑）时，望板、连檐也不刷朱红；woodColor 显式给出时同样跟随
+  kit.roofWoodKey = o.woodColor || (lat === 'wood' || lat === 'black' ? kit.woodKey : undefined);
+  return base;
+}
+/** 第 2 轮（大观园）：逐间门窗。kind 可为数组（按开间，自 -x 起），单数写法 door/window 等同 doors/windows */
+export function bayKind(kind, i) {
+  let k = Array.isArray(kind) ? (kind[i] ?? kind[kind.length - 1] ?? 'wall') : kind;
+  if (k === 'door') k = 'doors'; else if (k === 'window') k = 'windows';
+  return k;
+}
+
+/** 开间表（自 -x 起的完整列表）。bays 半列表（自动对称，奇数间）| bays 数字 + bayWidth | 第 2 轮：bayList 完整表（可偶数间） */
+export function bayListOf(o) {
+  if (Array.isArray(o.bayList) && o.bayList.length) return o.bayList.slice();
+  if (typeof o.bays === 'number' && o.bays % 2 === 0) { const bw = o.bayWidth || 3.6; return new Array(o.bays).fill(bw); }
+  let half = Array.isArray(o.bays) ? o.bays.slice() : null;
+  if (!half) {
+    const n = o.bays || 5, bw = o.bayWidth || 3.6;
+    half = [bw]; for (let i = 1; i < Math.ceil(n / 2); i++) half.push(bw * Math.pow(0.92, i));
+  }
+  return [...half.slice(1).reverse(), half[0], ...half.slice(1)];
+}
 
 /** 举架曲线（与 roof.js 同式），用来反求檐口高度 */
 export function profAt(d, Rr, k0, k1, p) { const t = clamp(d / Rr, 0, 1.2); return d * (k0 + (k1 - k0) * Math.pow(t, p) / (p + 1)); }
@@ -57,18 +101,15 @@ export function buildHall(o = {}) {
   if (o.kit) kit.tileKey = tileKeyOf(o.tiles);
   // 第 1 轮 hengwu 追加：o.wallMat 指定实墙开间（doors 'wall'）与槛墙的材质键（'brick' 水磨砖 | 'mud' 土壁 | 'whitewall' …）；
   // 不给时保持原样（下碱青砖 + 红灰抹面）；茅草屋面默认 'mud'
-  kit.wallMat = o.wallMat ?? (/thatch/.test(kit.tileKey || '') ? 'mud' : undefined);
+  // 第 2 轮（大观园）：o.wallStyle = 'brick'（水磨砖）| 'white'（粉墙）| 'mud'（黄泥）| 'red'，与 wallMat 等价（wallMat 优先）
+  kit.wallMat = wallMatOf(o, kit);
   const roof = parseRoof(o.roof);
   // ---------------- 开间
-  let half = Array.isArray(o.bays) ? o.bays.slice() : null;
-  if (!half) {
-    const n = o.bays || 5, bw = o.bayWidth || 3.6;
-    half = [bw]; for (let i = 1; i < Math.ceil(n / 2); i++) half.push(bw * Math.pow(0.92, i));
-  }
-  const bayList = [...half.slice(1).reverse(), half[0], ...half.slice(1)];
+  // 第 2 轮（大观园）：偶数开间——bays 为偶数（配合 bayWidth，等宽）或 bayList 给出完整开间表（自 -x 起，任意间数）
+  const bayList = bayListOf(o);
   const W = bayList.reduce((a, b) => a + b, 0);
   const xs = [-W / 2]; for (const b of bayList) xs.push(xs[xs.length - 1] + b);
-  const b0 = half[0];
+  const b0 = bayList.length % 2 ? bayList[(bayList.length - 1) / 2] : Math.max(...bayList);
   const D = o.depth ?? clamp(W * 0.45, 5, 18);
   const tiers = o.tiers === 2 ? 2 : 1;
   const H = (o.columnHeight ?? clamp(b0 * 0.8, 2.6, 7)) * (1 + (rng.random() - 0.5) * 0.03);
@@ -91,7 +132,7 @@ export function buildHall(o = {}) {
   const zF = D / 2, zB = -D / 2;
   const slots = { plaque: [], lion: [], urn: [], lantern: [] };
   const beastN = o.beasts ?? (tileSpec(o.tiles || 'grey').field === 'grey' && dg === 'none' ? 0 : BEASTS[dg] ?? 3);
-  const lattice = o.lattice === 'green' ? 4 : 0;
+  const lattice = joineryColors(kit, o, paint);
   const leafPattern = lattice + (o.leafPattern ?? Math.floor(rng.random() * 4));
 
   // ---------------- 一层构架（tiers=2 时为下檐回廊）
@@ -195,19 +236,21 @@ export function buildHall(o = {}) {
   const fill = (xa, xb2, z, kind, isMid, facing) => fillBay(kit, { xa, xb: xb2, z, y0: yP, y1: facadeTop, kind, isMid, facing, leafRect, rng, r, det });
   for (let i = 0; i < xsFac.length - 1; i++) {
     const isMid = Math.abs((xsFac[i] + xsFac[i + 1]) / 2) < 0.1;
-    let kind = doors.front;
+    let kind = bayKind(doors.front, i);
     if (kind === 'mixed') kind = isMid || (xsFac.length - 1 <= 3) ? 'doors' : 'windows';
     if (kind === 'gatemid') kind = isMid ? 'gate' : 'wall';
     fill(xsFac[i], xsFac[i + 1], zFac, kind, isMid, 1);
-    let kb = doors.back;
+    let kb = bayKind(doors.back, i);
     if (kb === 'mixed') kb = isMid ? 'doors' : 'windows';
     fill(xsFac[i], xsFac[i + 1], zBac, kb, isMid, -1);
   }
   // 两山
-  if (doors.sides !== 'none') {
+  // 第 2 轮（大观园）：doors.left / doors.right 单独指定两山（缺省用 sides）；数组按间自后向前
+  if (doors.sides !== 'none' || doors.left || doors.right) {
     const zs = [zBac, ...(D > 7 && tiers === 1 ? [(zBac + zFac) / 2] : []), zFac];
     for (const sx of [-1, 1]) for (let i = 0; i < zs.length - 1; i++) {
-      fillBay(kit, { xa: zs[i], xb: zs[i + 1], z: sx * xFacR, y0: yP, y1: facadeTop, kind: doors.sides, isMid: false, facing: sx, leafRect, rng, r, det, side: true });
+      const ks = bayKind((sx < 0 ? doors.left : doors.right) ?? doors.sides, i);
+      fillBay(kit, { xa: zs[i], xb: zs[i + 1], z: sx * xFacR, y0: yP, y1: facadeTop, kind: ks === 'mixed' ? 'windows' : ks, isMid: false, facing: sx, leafRect, rng, r, det, side: true });
       if (zs.length > 2 && i === 0) column(kit, sx * xFacR, zs[1], yP, H, r, { color: colColor, detail: det });
     }
   }
@@ -244,7 +287,7 @@ export function buildHall(o = {}) {
       const pts = [[xFacL, y0, z], [xFacR, y0, z]];
       const ns = 16;
       for (let k = 0; k <= ns; k++) { const x = lerp(xFacR, xFacL, k / ns); pts.push([x, Math.max(y0 + 0.02, Math.min(yM, ySide(x))), z]); }
-      polygon(kit.mb('red'), pts, [0, 0, f], null, [0.3, 0, 0, 0]);
+      polygon(kit.mb(kit.woodKey || 'red'), pts, [0, 0, f], null, [0.3, 0, 0, 0]);
     }
   }
   // ---------------- 匾额
@@ -459,7 +502,7 @@ export function fillBay(kit, f) {
   if (f.side) { a = facing > 0 ? -xb : xa; b = facing > 0 ? -xa : xb; }
   else if (facing < 0) { a = -xb; b = -xa; }
   const W = b - a;
-  const red = kit.mb(kit.wallMat === 'mud' ? 'wood' : 'red');   // 第 1 轮 hengwu 追加：土壁茅屋的门窗框为本色木
+  const red = kit.mb(kit.woodKey || (kit.wallMat === 'mud' ? 'wood' : 'red'));   // 第 1 轮 hengwu：土壁茅屋的门窗框为本色木；第 2 轮：woodColor
   const ins = r * 0.9;
   if (kind === 'wall') {
     // 墙：下碱青砖 + 上身红灰抹面（第 1 轮 hengwu 追加：茅草屋面的屋子用黄泥土壁）
@@ -474,7 +517,7 @@ export function fillBay(kit, f) {
     brick.pop(); if (!same) wall.pop();
     return;
   }
-  const mbP = kit.mb('painted');
+  const mbP = kit.mb(kit.leafKey || 'painted');   // 第 2 轮（大观园）：槅扇换色材质
   if (kind === 'gate') { gateLeaves(kit, m, a + ins * 0.6, b - ins * 0.6, y0, y1, det); return; }
   red.push(); red.apply(m); mbP.push(); mbP.apply(m);
   // 槛框：抱框（两侧）、下槛、上槛
@@ -544,7 +587,7 @@ export function fillBay(kit, f) {
  * matrix：放置变换（局部正面 +z）。
  */
 export function gateLeaves(kit, m, xa, xb, y0, y1, det = 1, studs = 9) {
-  const red = kit.mb('red'), gold = kit.mb('gold');
+  const red = kit.mb(kit.woodKey || 'red'), gold = kit.mb('gold');   // 第 2 轮（大观园）：woodColor 'wood' 时为本色板门
   red.push(); red.apply(m); gold.push(); gold.apply(m);
   const fw = 0.16;
   box(red, [xa, y0, -0.1], [xa + fw, y1, 0.1], { aux: [0.1, 0.4, 0, 0] });
@@ -582,7 +625,7 @@ function gableWalls(kit, a) {
   const x = W / 2 + t / 2 - 0.1;
   const S = roofInfo.slopes.find((s) => s.kind === 'main');
   const yU = (z) => (S.jp ? roofInfo.height(S, S.eave - z) : roofInfo.height(S, S.eave - Math.abs(z))) - 0.25;
-  const gKey = kit.wallMat === 'mud' ? 'mud' : 'brick';   // 第 1 轮 hengwu 追加：茅屋山墙为土壁
+  const gKey = kit.wallMat === 'mud' ? 'mud' : kit.wallMat === 'whitewall' ? 'whitewall' : 'brick';   // 第 1 轮 hengwu：茅屋山墙为土壁；第 2 轮：wallStyle 'white' 粉山墙
   const brick = kit.mb(gKey);
   const zE = D / 2 + 0.15;
   for (const sx of [-1, 1]) {

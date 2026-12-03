@@ -166,13 +166,10 @@ export function buildNuanxiang(engine, out) {
   // 夹道南墙
   S.wall([[xj, zw - 1.2], [xj, ze + 1.2]], 'white', { height: wh });
   // 东西过街门（门楼），里外嵌石匾："穿云""度月"
-  const gW = S.gate((xs + xj) / 2, ze + 1.2, 'S', { type: 'chuihua', width: 2.6, depth: 2.2, height: 2.8, tiles: 'grey' });
-  const gE = S.gate((xs + xj) / 2, zw - 1.2, 'N', { type: 'chuihua', width: 2.6, depth: 2.2, height: 2.8, tiles: 'grey' });
-  void gW; void gE;
-  // 西门（局部 -z，朝西）外匾"穿云"、里匾"度月"；东门外匾也作"穿云"（入园者自东来）
-  for (const [lz, face, text] of [[zw - 2.6, 'N', '穿云'], [zw + 0.2, 'S', '度月'], [ze + 2.6, 'S', '穿云'], [ze - 0.2, 'N', '度月']]) {
-    S.slot('plaque', (xs + xj) / 2, lz, { face, y: S.top + 2.75, size: [1.1, 0.42], text, style: 'black', tag: '暖香坞夹道' });
-  }
+  // 第 2 轮（sites）：改用 arch 的砖砌门楼（type 'menlou'：券门、砖仿木檐、硬山小顶，里外各嵌一方石匾，挂点带字）
+  const ml = { type: 'menlou', width: 1.9, height: 2.7, span: (xs - xj) + 0.7, thickness: 0.8, tiles: 'grey', plaque: true, plaqueText: ['穿云', '度月'] };
+  S.gate((xs + xj) / 2, ze + 1.2, 'S', ml, { slots: true, name: '暖香坞过街门' });
+  S.gate((xs + xj) / 2, zw - 1.2, 'N', ml, { slots: true, name: '暖香坞过街门' });
   // 夹道铺地
   S.court(xj + 0.25, zw - 1.2, xs - 0.25, ze + 1.2, 'path', { fp: true });
   // 向南的正门（在夹道当中）

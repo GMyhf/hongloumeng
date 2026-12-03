@@ -2,19 +2,29 @@
 // 第七十六回："凸碧山庄"在山之高脊——"贾母因说：'赏月在山上最好。'因命在那山脊上的大厅上去"；
 // 黛玉湘云"这山上赏月虽好"，转下山坡即凹晶馆。第七十五回：月台上"焚着斗香，秉着风烛"。
 // 名物：歇山灰瓦、苏式彩画、朱柱、前檐全槅扇（"一明一暗"之明、"一高一矮"之高）；台基虎皮石挡土、青石压面；松柏（ART_BIBLE）。
-// 山顶处理：CSite 的 y0 取范围内 85% 分位，山顶尖处会被地形顶穿——这里在景区锚点附近按"高而平"搜山脊，
-// 厅下台基顶面 = 占地内最高地面，前面月台随山脊略低一级，四周虎皮石挡土墙下埋。
+// 山顶处理：CSite 的 y0 取范围内 85% 分位，山顶尖处会被地形顶穿——第 2 轮起落在 terrain-water 的山顶平台
+// （layout.PLATEAUS '凸碧山顶'）上；没有平台时在锚点附近按"高而平"搜山脊。厅下台基顶面 = 占地内最高地面，
+// 前面月台随山脊略低一级（平台上即同高），四周块石挡土、培土只露 0.5 m。
 import { siteOf, bays, spanOf } from '../common.js';
-import { findPad, rectStats, terrace, stoneRail, stair } from './util.js';
+import { findPad, rectStats, terrace, stoneRail, stair, toLocal } from './util.js';
+import * as L from '../../world/layout.js';
 import { ground as heightAt, treeAt } from './util.js';
 
 export function buildTubi(engine, out, X, reg) {
   const T = siteOf(engine, 'tubi', out);
   const bw = 4.2, depth = 7.2;
   const W = spanOf(bays(3, bw));
-  // 山脊：锚点 24 m 内找"高且平"处
-  const pad = findPad(T, { radius: 24, hw: W / 2 + 1, hd: depth / 2 + 1, wHigh: 1.0, wDist: 0.02 });
-  const hx = pad.lx, hz = pad.lz;
+  // 山脊：第 2 轮 terrain-water 在主山顶削出山顶平台（layout.PLATEAUS '凸碧山顶'）——厅 + 月台（共进深约 17 m）居中落在平台上，
+  // 台基顶面 ≈ 平台面，不再"浮在"挡土台上；没有平台时退回锚点 24 m 内找"高且平"处（第 1 轮做法）
+  const PL = (L.PLATEAUS || []).find((p) => p.name && p.name.includes('凸碧'));
+  let hx, hz;
+  if (PL) {
+    const [lx, lz] = toLocal(T, PL.c[0], PL.c[1]);
+    hx = lx; hz = lz - 3.9;                         // 厅台 zB = hz − 4.6，月台前沿 = hz + 12.4 → 两者合起来以平台中心为心
+  } else {
+    const pad = findPad(T, { radius: 24, hw: W / 2 + 1, hd: depth / 2 + 1, wHigh: 1.0, wDist: 0.02 });
+    hx = pad.lx; hz = pad.lz;
+  }
   // 厅的台基（挡土台）
   const hwP = W / 2 + 1.0, zB = hz - depth / 2 - 1.0, zF = hz + depth / 2 + 2.3;
   const P0 = [hx - hwP, zB, hx + hwP, zF];
@@ -26,9 +36,10 @@ export function buildTubi(engine, out, X, reg) {
   const s1 = rectStats(T, ...P1, 0.6);
   let top1 = Math.max(s1.max + 0.06, top0 - 1.0);
   if (top1 > top0 - 0.3) top1 = top0;
-  const fill = { expose: 1.1, slope: 0.62, minGround: Math.min(s0.min, s1.min) };
+  // 培土：台帮只露 0.5 m（第 1 轮 1.1 m，镜头 10 里读成厅浮在一座块石台上）
+  const fill = { expose: 0.5, slope: 0.55, minGround: Math.min(s0.min, s1.min) };
   terrace(T, P0, top0, { tag: 'tubi-terrace', blocks: X, sides: 'NEW', fill });
-  terrace(T, P1, top1, { tag: 'tubi-terrace', pave: true, blocks: X, sides: 'ESW', fill: { ...fill, expose: 0.9 } });
+  terrace(T, P1, top1, { tag: 'tubi-terrace', pave: true, blocks: X, sides: 'ESW', fill: { ...fill, expose: 0.45 } });
   // 台基前沿（月台两侧露出的两段）也砌块石面
   for (const [a, b] of [[hx - hwP, hx - hwM], [hx + hwM, hx + hwP]]) terrace(T, [a, zF - 0.01, b, zF + 0.01], top0, { fp: false, blocks: X, sides: 'S' });
   if (top1 < top0) stair(T, [hx, zF + 0.02], [hx, zF + Math.max(1.0, (top0 - top1) / 0.16 * 0.3)], top0, top1, 4.2);

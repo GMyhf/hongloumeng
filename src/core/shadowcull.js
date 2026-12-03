@@ -152,6 +152,17 @@ function unboundedList(scene) {
   return out;
 }
 
+/**
+ * 阴影通道里这个材质是否按贴图镂空（不能换顶点聚类低模：聚类会打乱 uv）。
+ * perf r2（确定性）：只看主材质。three 的 WebGLShadowMap.getDepthMaterial() 每次都把主材质的
+ * map / alphaMap / alphaTest 写进 customDepthMaterial，而植被的不透明部件共用一个深度材质
+ * （materials/foliage.js windDepthMaterial）：树冠画过一次阴影后它的 map 就成了树冠贴图。原来同时看
+ * dm.map / dm.alphaTest，结果随渲染历史变化——页面第一次阴影渲染用低模、之后用原模，
+ * 同一镜头单独渲染与排在别的镜头之后渲染不一致（镜头 7 PSNR 51 dB）。
+ * 现在按 perf r4 的原意：植被树皮 / 树冠等不镂空的部件始终换低模（原来实际上只有页面第一帧换）。
+ */
+function depthCutout(m) { return m.alphaTest > 0 || !!m.map || !!m.alphaMap || m.alphaToCoverage === true; }
+
 /** 代理（按源网格与级联复用对象，实例缓冲按源缓冲与级联复用） */
 function proxyFor(o, c, bufs) {
   let key = o.uuid + ':' + c, p = UNB.pool.get(key);
@@ -165,13 +176,13 @@ function proxyFor(o, c, bufs) {
   // 阴影低模：按该级联的纹素选顶点聚类格距（格距 ≈ proxyTexels 个纹素 / 实例平均缩放）。
   // 透明测试的叶片卡（alphaTest、贴图）与多材质几何不换（聚类会打乱 uv）
   let geo = o.geometry;
-  const S = SHADOW_CULL, dm = o.customDepthMaterial;
+  const S = SHADOW_CULL;
   // 模块提供的更粗一级 LOD（world/index.js 为植被注册 lodResolver：远级联用 L3 树冠投影）
   const g2 = S.proxy && S.lodResolver ? S.lodResolver(o, c) : undefined;
   let n = bufs.n;
   if (g2 === null) n = 0;
   else if (g2) geo = g2;
-  else if (S.proxy && n && bufs.texel > 0 && !Array.isArray(o.material) && !geo.groups.length && !(o.material.alphaTest > 0) && !o.material.map && !(dm && (dm.alphaTest > 0 || dm.map))) {
+  else if (S.proxy && n && bufs.texel > 0 && !Array.isArray(o.material) && !geo.groups.length && !depthCutout(o.material)) {
     const tri = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
     if (tri >= S.proxyMinTris) geo = decimateCell(geo, (bufs.texel * (c >= S.farFrom ? S.proxyTexelsFar : S.proxyTexels)) / Math.max(1e-3, bufs.sSum / n));
   }
@@ -343,8 +354,7 @@ function farProxy(o) {
   }
   const tri = (g0.index ? g0.index.count : g0.attributes.position?.count || 0) / 3;
   if (tri < S.farMinTris || g0.groups.length > 1 || Array.isArray(o.material) || Object.keys(g0.morphAttributes || {}).length) return;
-  const m = o.material, dm = o.customDepthMaterial;
-  if (m.alphaTest > 0 || m.map || m.alphaMap || (dm && (dm.alphaTest > 0 || dm.map))) return;
+  if (depthCutout(o.material)) return;
   const e = o.matrixWorld.elements;
   const sc = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])) || 1;
   const t0 = performance.now();

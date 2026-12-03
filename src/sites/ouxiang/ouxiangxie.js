@@ -3,8 +3,8 @@
 //   "众人上了竹桥，凤姐忙上来搀着贾母……" "那山坡下两棵桂花开的又好，河里的水又碧清"
 //   "贾母因见柱上挂的黑漆嵌蚌的对子，命人念。湘云念道：芙蓉影破归兰桨，菱藕香深写竹桥。"
 // 构成：池心三间卷棚歇山水榭（周围廊 + 金柱圈四面槛窗，绿柱苏画）；左右两道曲廊跨水接岸（青石桥墩）；
-//   榭后一道曲折竹桥（竹桩、竹梁、横铺竹面、竹栏），中途经一座青石驳岸的小岛（竹栏围护、湖石一块，ref8 的池中小岛），
-//   再折向西岸紫菱洲；前檐柱挂黑漆嵌蚌对子；北岸廊口山坡下两棵桂花。
+//   南廊经一座青石驳岸的小岛（竹栏围护、湖石一块，ref8 的池中小岛），自岛西沿续廊折向西南接南岸（第 2 轮，原为竹桥）；
+//   榭后一道曲折竹桥（竹桩、竹梁、横铺竹面、竹栏）折向西岸紫菱洲；前檐柱挂黑漆嵌蚌对子；北岸廊口山坡下两棵桂花。
 import * as THREE from 'three';
 import * as ARCH from '../../arch-cn/index.js';
 import * as L from '../../world/layout.js';
@@ -178,7 +178,7 @@ export function buildOuxiangxie(engine, out, C) {
   });
   const corridor = (P, sx) => {
     const Pw = P.map(([lx, lz]) => S.w(lx, lz));
-    const cg = ARCH.buildCorridor(Pw.map(([x, z]) => [x, yC, z]), corOpts(sx));
+    const cg = ARCH.buildCorridor(Pw.map(([x, z], i) => [x, P[i][2] ?? yC, z]), corOpts(sx));
     cg.name = '藕香榭曲廊';
     ARCH.footprintTo(engine, cg);
     out.groups.push(cg);
@@ -208,16 +208,21 @@ export function buildOuxiangxie(engine, out, C) {
   // 右（南）廊：榭南山面 → 小岛北沿
   const cEnd = [isl.x + isl.rx * 0.45, isl.z + 0.4];
   corridor([[-(px - 0.6), 0.7], [-(px + 2.6), 0.7], cEnd], -1);
-  // 岛南竹桥曲折接南岸（同式竹桥，ref8 岛外的竹栏曲桥）
-  const pS0 = S.w(isl.x - isl.rx + 0.4, isl.z - 0.8);
-  const shS = shoreFrom(pS0, (S.heading + 90) % 360, 2.0);
-  if (shS) {
-    const [ax, az] = toLocal(S, pS0[0], pS0[1]), [bx, bz] = toLocal(S, shS[0] , shS[1]);
-    const pts = [[ax, az, ISL_TOP]];
-    const n = 4;
-    for (let i = 1; i < n; i++) { const t = i / n; pts.push([ax + (bx - ax) * t, az + (bz - az) * t + (i % 2 ? 2.6 : -2.2)]); }
-    pts.push([bx, bz, Math.max(DECK, heightAt(shS[0], shS[1]) + 0.05)]);
-    bambooBridge(cmb(C, 'bamboo'), pts.map(([lx, lz, y]) => { const [x, z] = S.w(lx, lz); return [x, y ?? DECK, z]; }), (x, z) => Math.min(heightAt(x, z), -0.2), { rng: R, detail: det, width: 1.4 });
+  // 右廊第二段（第 2 轮 sites）：原文"左右有曲廊可通，亦是跨水接岸"——南廊过小岛后不再以竹桥接岸，
+  // 而是从岛的西沿（背向镜头 8 一侧，岛上垂柳、湖石挡住廊头）出，折向西南接南岸。镜头 8 左半仍是"竹栏小岛"，
+  // 廊在岛后远处（35–40 m）出画，不横在前景（第 1 轮 s8a 的直廊横在画面左半，已弃用）。
+  const sPts = [[isl.x - 0.6, isl.z - isl.rz + 0.9], [isl.x - 3.6, isl.z - 9.9], [isl.x - 12.1, isl.z - 11.9], [isl.x - 20.1, isl.z - 16.4], [isl.x - 28.1, isl.z - 17.4]];
+  const pS0 = S.w(sPts[0][0], sPts[0][1]);
+  {
+    const lastW = S.w(...sPts[sPts.length - 1]);
+    const shS = shoreFrom(lastW, (S.heading + 90) % 360, 1.5);
+    if (shS) {
+      const brg = ((S.heading + 90) % 360) * Math.PI / 180;
+      const ew = [shS[0] + Math.sin(brg) * 1.5, shS[1] - Math.cos(brg) * 1.5];
+      const [ex, ez] = toLocal(S, ew[0], ew[1]);
+      const yE = Math.max(yC, heightAt(ew[0], ew[1]) + 0.05);
+      corridor([...sPts, [ex, ez, yE]], -2);
+    }
   }
   // ---------------- 北岸廊口山坡下两棵桂花（"那山坡下两棵桂花开的又好"）
   if (northEnd) {

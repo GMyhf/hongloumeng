@@ -15,6 +15,7 @@ import { PlanarReflection } from '../water/reflection.js';
 import { createWaterSurface, createPoolWater, POOL_SHARED } from '../water/surface.js';
 import { scanWater, buildWaterGeometry, buildShoreWet, WATER_BOUNDS } from '../water/shore.js';
 import { buildAquaticPlants, AQ_WIND } from '../water/plants.js';
+import { buildWeirs } from '../water/weir.js';
 
 export const NEAR_BOUNDS = WATER_BOUNDS;
 export const FAR_BOUNDS = [-2000, -2000, 2000, 2000];
@@ -55,6 +56,13 @@ export async function build(engine) {
   const water = createWaterSurface(engine, { geo, maps, ocean, reflection, level, time: POOL_SHARED.time, lotus: plants.mask });
   engine.add(water.group, { castShadow: false, receiveShadow: true });
 
+  // ---- 跌水（第 2 轮）：沁芳闸下的水帘与闸内高水（heightfield.RIFFLES 中 fall > 0 的项）
+  const weirs = buildWeirs(engine, { level, time: POOL_SHARED.time, createPool: (o) => createPoolWater({ engine, ...o }) });
+  if (weirs.count) {
+    engine.add(weirs.group, { castShadow: false, receiveShadow: true });
+    for (const p of weirs.pools) { const m = await p; if (m) engine.add(m, { castShadow: false, receiveShadow: true }); }
+  }
+
   // ---- 岸边湿痕
   const wet = buildShoreWet(scan, near, { level, step: q.detail >= 1 ? 1.2 : 2.0 });
   engine.add(wet, { castShadow: false, receiveShadow: false });
@@ -76,6 +84,9 @@ export async function build(engine) {
       culled = true;
       const n = plants.cullByFootprints(engine.footprints);
       if (n) console.log(`[water] 按占地剔除水生植物 ${n} 株`);
+      // 第 2 轮：flora 的芦苇挂点处不再叠水中苇丛
+      const nr = plants.cullReedsBySlots(engine.slots?.herb);
+      if (nr) console.log(`[water] 与芦苇挂点重叠的水中苇丛删去 ${nr} 丛`);
     }
     const U = water.uniforms;
     U.uDebug.value = shot.waterDebug ?? debug0;

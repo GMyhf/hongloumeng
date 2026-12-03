@@ -162,7 +162,7 @@ for (const w of L.WATERS) {
     const q = nearestOnPolyline(r.at[0], r.at[1], w.points);
     const [ax, az] = w.points[q.i];
     const cx = ax + (w.points[q.i + 1][0] - ax) * q.t, cz = az + (w.points[q.i + 1][1] - az) * q.t;
-    RIFFLES.push({ water: w.name, x: cx, z: cz, tx: q.tx, tz: q.tz, width: streamWidth(w, q), len: r.len ?? 4 });
+    RIFFLES.push({ water: w.name, x: cx, z: cz, tx: q.tx, tz: q.tz, width: streamWidth(w, q), len: r.len ?? 4, fall: r.fall ?? 0 });
   }
 }
 /** 石矶处的河床抬升：返回抬升后的床面高（不在石矶范围内返回 -Infinity） */
@@ -466,7 +466,7 @@ export function tantanPond() { return null; }
 
 /** 需要加密地形网格的小区域（[x0,z0,x1,z1]，lod.js 用）：陡坎 */
 export function detailZones() {
-  return SCARPS.map((S) => [S.c[0] - S.hl - 6, S.c[1] - S.hl - 6, S.c[0] + S.hl + 6, S.c[1] + S.hl + 6]);
+  return [...SCARPS.map((S) => [S.c[0] - S.hl - 6, S.c[1] - S.hl - 6, S.c[0] + S.hl + 6, S.c[1] + S.hl + 6]), ...DITCHES.map((D) => D.bb)];
 }
 /** 陡坎描述（rockery 用）：坎脚线点列 [{x,z,nx,nz}]（n 朝外）、坎脚高 yF、坎高 H */
 export function scarpLines(step = 1.0) {
@@ -496,7 +496,7 @@ export const CUIZHANG = {
   /** 山洞（有顶）段：路线弧长比例 [起, 止] */
   cave: [0.22, 0.6],
   /** 叠石山体的局部范围（米）：x 半宽、南面 z、北面 z、峰顶高（地坪以上） */
-  extent: { hx: 23, zs: 8, zn: -10, top: 15 },
+  extent: { hx: 28, zs: 8, zn: -13, top: 19 },   // 第 2 轮：加宽加高（镜头 1 里真正挡住园景）
 };
 const _CZ_BB = (() => { const xs = CUIZHANG.path.map((p) => p[0]), zs = CUIZHANG.path.map((p) => p[1]); return [Math.min(...xs) - 6, Math.min(...zs) - 6, Math.max(...xs) + 6, Math.max(...zs) + 6]; })();
 /** 曲径切口：返回切开后的地面上限（相对 GROUND）；远离时返回 Infinity */
@@ -504,7 +504,8 @@ function cuizhangCut(x, z) {
   if (x < _CZ_BB[0] || x > _CZ_BB[2] || z < _CZ_BB[1] || z > _CZ_BB[3]) return Infinity;
   const d = distPolyline(x, z, CUIZHANG.path).d - CUIZHANG.width / 2;
   // 切口比石峡宽 0.6 m：土壁藏在两侧叠石里，露在外面的只有平整的路面
-  return 0.06 + Math.max(0, d - 0.6) * 1.8 + 0.04 * noiseB.noise2(x / 1.7, z / 1.7);
+  // 第 2 轮：切口放缓（1.2），切开的土壁由 rockery/cuizhang.js 的"石衬"盖住
+  return 0.06 + Math.max(0, d - 0.6) * 1.2 + 0.04 * noiseB.noise2(x / 1.7, z / 1.7);
 }
 
 // ------------------------------------------------------------ 芦雪庵河滩
@@ -516,6 +517,129 @@ export function beachAt(x, z) {
   const d = Math.hypot(x - _LX[0], (z - _LX[1]) * 0.8);
   if (d > 52) return 0;
   return 1 - smoothstep(30, 50, d + 6 * nRev.noise2(x / 14, z / 14));
+}
+
+// ------------------------------------------------------------ 山顶平台（第 2 轮 terrain-water）
+// layout.PLATEAUS：在土山顶削出 / 培出一块平顶（凸碧山庄立足处）。平台内取 top，外缘按高差放坡（约 1 : 1.3）接回原山坡。
+const PLATS = (L.PLATEAUS || []).map((P) => {
+  const ext = Math.max(P.half[0], P.half[1]) + 30;
+  return { ...P, bb: [P.c[0] - ext, P.c[1] - ext, P.c[0] + ext, P.c[1] + ext] };
+});
+/** 到最近山顶平台的有符号距离（< 0 在平台内），没有时返回 1e9 */
+export function plateauSD(x, z) {
+  let d = 1e9;
+  for (const P of PLATS) {
+    if (x < P.bb[0] || x > P.bb[2] || z < P.bb[1] || z > P.bb[3]) continue;
+    d = Math.min(d, sdRoundRect(x, z, P.c[0], P.c[1], P.half[0], P.half[1], P.r ?? 2));
+  }
+  return d;
+}
+function applyPlateaus(x, z, y) {
+  for (const P of PLATS) {
+    if (x < P.bb[0] || x > P.bb[2] || z < P.bb[1] || z > P.bb[3]) continue;
+    const d = sdRoundRect(x, z, P.c[0], P.c[1], P.half[0], P.half[1], P.r ?? 2) + 0.6 * nHill.noise2(x / 6 + 3.1, z / 6);
+    const top = P.top + 0.04 * noiseB.noise2(x / 3, z / 3);
+    if (d <= 0) { y = top; continue; }
+    const w = (P.edge ?? 2.5) + 1.3 * Math.abs(top - y);
+    if (d < w) y = lerp(top, y, smoothstep(0, 1, d / w));
+  }
+  return y;
+}
+
+// ------------------------------------------------------------ 浅沟（第 2 轮 terrain-water：沿折线下挖，给院内石沟、细流用）
+// layout.DITCHES → 世界折线（可按景区局部坐标给出、可做 centripetal Catmull-Rom 平滑，与 THREE.CatmullRomCurve3 同一曲线）。
+function catmullCentripetal(P, step = 0.25) {
+  if (P.length < 3) return P;
+  const out = [];
+  const n = P.length;
+  const get = (i) => {
+    if (i < 0) return [2 * P[0][0] - P[1][0], 2 * P[0][1] - P[1][1]];
+    if (i > n - 1) return [2 * P[n - 1][0] - P[n - 2][0], 2 * P[n - 1][1] - P[n - 2][1]];
+    return P[i];
+  };
+  const dtp = (a, b) => { let d = Math.pow((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, 0.25); return d; };
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = get(i - 1), p1 = get(i), p2 = get(i + 1), p3 = get(i + 2);
+    let dt0 = dtp(p0, p1), dt1 = dtp(p1, p2), dt2 = dtp(p2, p3);
+    if (dt1 < 1e-4) dt1 = 1.0;
+    if (dt0 < 1e-4) dt0 = dt1;
+    if (dt2 < 1e-4) dt2 = dt1;
+    const seg = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / step));
+    for (let k = 0; k < seg; k++) {
+      const t = k / seg, q = [0, 0];
+      for (let c = 0; c < 2; c++) {
+        // 非均匀 Catmull-Rom（three.js CubicPoly.initNonuniformCatmullRom）
+        let t1 = (p1[c] - p0[c]) / dt0 - (p2[c] - p0[c]) / (dt0 + dt1) + (p2[c] - p1[c]) / dt1;
+        let t2 = (p2[c] - p1[c]) / dt1 - (p3[c] - p1[c]) / (dt1 + dt2) + (p3[c] - p2[c]) / dt2;
+        t1 *= dt1; t2 *= dt1;
+        const c0 = p1[c], c1 = t1, c2 = -3 * p1[c] + 3 * p2[c] - 2 * t1 - t2, c3 = 2 * p1[c] - 2 * p2[c] + t1 + t2;
+        q[c] = c0 + c1 * t + c2 * t * t + c3 * t * t * t;
+      }
+      out.push(q);
+    }
+  }
+  out.push(P[n - 1]);
+  return out;
+}
+export const DITCHES = (L.DITCHES || []).map((D) => {
+  const site = D.site ? L.SITES[D.site] : null;
+  let pts = D.pts.map(([x, z]) => (site ? L.siteToWorld(site, x, z) : [x, z]));
+  if ((D.smooth ?? 'catmull') === 'catmull') pts = catmullCentripetal(pts);
+  const w = D.width ?? 0.8, m = w + 1;
+  const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+  return { name: D.name, pts, width: w, depth: D.depth ?? 0.2, bb: [Math.min(...xs) - m, Math.min(...zs) - m, Math.max(...xs) + m, Math.max(...zs) + m] };
+});
+/** 浅沟下挖量（米，≥ 0）：沟心 depth，沟沿（半宽外 0.3 m 内）圆缓接回地面 */
+export function ditchAt(x, z) {
+  let c = 0;
+  for (const D of DITCHES) {
+    if (x < D.bb[0] || x > D.bb[2] || z < D.bb[1] || z > D.bb[3]) continue;
+    const d = distPolyline(x, z, D.pts).d, hw = D.width / 2;
+    if (d > hw + 0.3) continue;
+    c = Math.max(c, D.depth * (1 - smoothstep(hw * 0.55, hw + 0.3, d)));
+  }
+  return c;
+}
+
+// ------------------------------------------------------------ 过水点（第 2 轮 terrain-water：给桥位，桥由景区代理做）
+// 北溪（大池北出口 → 凹晶池）上一座小桥：大池北岸 / 暖香坞一侧 ↔ 省亲别墅西北、主山南麓一侧的园路由此过水。
+// { center:[x,z], a:[x,z]（西岸桥头）, b:[x,z]（东岸桥头）, heading: 桥轴罗盘角（a→b）, water（水面宽，米）, span（a↔b 长）}
+export const CROSSINGS = (() => {
+  const out = {};
+  const w = L.WATERS.find((v) => v.name === '北溪');
+  if (w) {
+    const at = [-40.8, -66.1];
+    const q = nearestOnPolyline(at[0], at[1], w.points);
+    const [ax, az] = w.points[q.i];
+    const cx = ax + (w.points[q.i + 1][0] - ax) * q.t, cz = az + (w.points[q.i + 1][1] - az) * q.t;
+    const W = streamWidth(w, q);
+    const nx = -q.tz, nz = q.tx;               // 横向（指向溪的左岸）
+    const half = W / 2 + 2.6;
+    const a = [cx - nx * half, cz - nz * half], b = [cx + nx * half, cz + nz * half];
+    const [west, east] = a[0] < b[0] ? [a, b] : [b, a];
+    const heading = ((Math.atan2(east[0] - west[0], -(east[1] - west[1])) * 180) / Math.PI + 360) % 360;
+    out.beixi = { name: '北溪桥', center: [+cx.toFixed(2), +cz.toFixed(2)], a: west.map((v) => +v.toFixed(2)), b: east.map((v) => +v.toFixed(2)), heading: +heading.toFixed(1), water: +W.toFixed(2), span: +(2 * half).toFixed(2) };
+  }
+  return out;
+})();
+
+// ------------------------------------------------------------ 芦雪庵"穿芦度苇"去径（第 2 轮 terrain-water：只给路线与地形，踏石 / 木栈由景区代理做）
+// 第四十九回："四面都是芦苇掩覆，一条去径逶迤穿芦度苇过去，便是藕香榭的竹桥了。"
+// 自芦雪庵前河滩（主屋与东三间之间的空当）下水，斜穿芦雪溪浅处（溪床抬到常水位下约 0.18 m，踏石露出水面），
+// 在南岸苇滩里逶迤南去，到大池北岸（藕香榭北曲廊上岸处一带）。
+const _LXc = L.SITES.luxue.center;
+export const LUXUE_PATH = (() => {
+  const ctrl = [[9.4, 13.5], [10.2, 18.5], [8.2, 23.5], [5, 28.5], [1.6, 33], [-3, 38], [-5, 45], [-10.5, 52], [-13, 60], [-17.5, 67.5], [-19.5, 74], [-21, 79]];
+  const pts = catmullCentripetal(ctrl.map(([lx, lz]) => [_LXc[0] + lx, _LXc[1] + lz]), 0.8);
+  return { name: '穿芦度苇', pts, width: 1.1 };
+})();
+const _LP_BB = (() => { const xs = LUXUE_PATH.pts.map((p) => p[0]), zs = LUXUE_PATH.pts.map((p) => p[1]); return [Math.min(...xs) - 3, Math.min(...zs) - 3, Math.max(...xs) + 3, Math.max(...zs) + 3]; })();
+/** 去径过水处的溪床抬升（返回床面高下限；不在去径附近返回 -Infinity） */
+function fordBed(x, z) {
+  if (x < _LP_BB[0] || x > _LP_BB[2] || z < _LP_BB[1] || z > _LP_BB[3]) return -Infinity;
+  const d = distPolyline(x, z, LUXUE_PATH.pts).d;
+  if (d > 2.6) return -Infinity;
+  return lerp(-0.18, -0.6, smoothstep(0.9, 2.6, d)) + 0.03 * noiseB.noise2(x / 1.1, z / 1.1);
 }
 
 /** 平地（未下挖水体）的高度：地坪 + 起伏 + 土山（含陡坎），台地处抹平 */
@@ -530,7 +654,10 @@ export function groundAt(x, z) {
     if (sh > 0) land = Math.max(land, sh * smoothstep(-2, SOFT_MAX, padSD(x, z, SOFT_MAX + 2)) + (1 - pad) * micro);
   }
   land = Math.min(land, cuizhangCut(x, z));
-  return L.GROUND + Math.max(land, hillsPart(x, z, 2)) + plainAt(x, z);
+  let y = L.GROUND + Math.max(land, hillsPart(x, z, 2)) + plainAt(x, z);
+  if (PLATS.length) y = applyPlateaus(x, z, y);
+  if (DITCHES.length) y -= ditchAt(x, z);
+  return y;
 }
 
 /** 驳岸岸顶高度：地坪 g 不高于 GROUND + 0.9 时即 g；更高（土山临水）时限在 GROUND + 0.9 */
@@ -562,7 +689,7 @@ function bankProfile(x, z, s, g, r, b) {
     const ramp = 3 + 7 * clamp(dn / 1.4, 0, 1);
     hn = -depth * Math.pow(smoothstep(0, ramp, ws), 0.8);
     hr = -0.3 - (depth - 0.3) * smoothstep(0, 4, ws);
-    const rb = riffleBed(x, z);
+    const rb = Math.max(riffleBed(x, z), fordBed(x, z));
     if (rb > -Infinity) { hn = Math.max(hn, rb); hr = Math.max(hr, rb); }
   }
   return lerp(hn, hr, r);

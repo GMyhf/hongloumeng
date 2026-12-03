@@ -90,7 +90,8 @@ export function taihuSDF(seed, o = {}) {
 
   // ---- 贯穿孔：透（沿扁平方向）与漏（竖向）
   const holes = [];
-  const nT = Math.round((kind === 'peak' ? 2 + R() * 2.5 : kind === 'slab' ? 2 + R() * 2.5 : 0.4 + R() * 1.6) * por);
+  // o.holes：额外的贯穿孔数（第 2 轮"玲珑"大峰：多孔透漏）
+  const nT = Math.round((kind === 'peak' ? 2 + R() * 2.5 : kind === 'slab' ? 2 + R() * 2.5 : 0.4 + R() * 1.6) * por) + (o.holes ?? 0);
   for (let i = 0; i < nT; i++) {
     const t = 0.2 + 0.7 * R();
     const fi = t * (N - 1), i0 = Math.min(N - 2, Math.floor(fi)), ft = fi - i0;

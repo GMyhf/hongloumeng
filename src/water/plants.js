@@ -16,8 +16,11 @@ import { beachAt } from '../world/heightfield.js';
 
 // ------------------------------------------------------------------ 荷花分布（成片的区域）
 // [x, z, 半径, 强度]：大池（藕香榭四周"藕香"）、凹晶池、滴翠池
+// 第 2 轮：藕香榭四周加密（ref8 第三十八回螃蟹宴"荷叶满池"；仍是暮春，只有荷钱与少量立叶，无花）——
+// 榭前（东）、榭南竹栏小岛一带、榭北曲廊下各加一片，强度 0.95–1.0
 export const LOTUS_PATCHES = [
   [-116, 20, 13, 0.85], [-66, 38, 11, 0.75], [-104, -18, 9, 0.65], [-50, 4, 6, 0.5],
+  [-78, 14, 11, 1.0], [-96, 22, 10, 0.95], [-92, -4, 9, 0.95], [-70, 26, 7, 0.9],
   [-12, -106, 8, 0.7],
   [62, 34, 6, 0.55],
 ];
@@ -39,7 +42,9 @@ function lotusWeight(x, z) {
     const warp = 0.42 * noiseA.fbm2(x / 21 + i * 3.1, z / 21, 3) + 0.16 * noiseC.noise2(x / 7.5 - i, z / 7.5 + 2.3);
     let v = s * (1 - smoothstep(0.4, 1.05, d + warp));
     // 团内露水的空隙（5–10 m）
-    v *= 1 - 0.75 * smoothstep(0.35, 0.65, noiseC.noise2(x / 11 + 5.7 + i, z / 11 - 1.3)) * smoothstep(0.25, 0.6, 1.1 - d);
+    // 第 2 轮：强度 ≥ 0.95 的片区（藕香榭四周"荷叶满池"）空隙少而小
+    const gapK = 0.75 * (1 - 0.7 * smoothstep(0.9, 0.98, s));
+    v *= 1 - gapK * smoothstep(0.35, 0.65, noiseC.noise2(x / 11 + 5.7 + i, z / 11 - 1.3)) * smoothstep(0.25, 0.6, 1.1 - d);
     w = Math.max(w, v);
   }
   return w;
@@ -489,6 +494,41 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
     }, 'calamus' + v3));
   }
 
+  /**
+   * 第 2 轮：与 flora 的芦苇挂点（slots.herb kind 'reed'）协调——挂点半径（+0.4 m）内的水中苇丛删去，
+   * 由 flora 在挂点处长苇；水中芦苇只补挂点以外的岸线与浅水，两者不叠在同一处。返回删除数。
+   */
+  function cullReedsBySlots(herbs) {
+    const reedSlots = (herbs || []).filter((h) => h && h.kind === 'reed' && h.pos);
+    if (!reedSlots.length) return 0;
+    const C = 8, grid = new Map();
+    for (const h of reedSlots) {
+      const k = Math.floor(h.pos[0] / C) + ',' + Math.floor(h.pos[2] / C);
+      (grid.get(k) || grid.set(k, []).get(k)).push(h);
+    }
+    const near = (x, z) => {
+      const i0 = Math.floor(x / C), j0 = Math.floor(z / C);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        for (const h of grid.get(i0 + di + ',' + (j0 + dj)) || []) if (Math.hypot(x - h.pos[0], z - h.pos[2]) < (h.size ?? 2) + 0.4) return true;
+      }
+      return false;
+    };
+    let removed = 0;
+    for (const im of meshes) {
+      if (!/^reed/.test(im.name)) continue;
+      const items = im.userData.items, fn = im.userData.fn;
+      const keep = items.filter((it) => !near(it.x, it.z));
+      removed += items.length - keep.length;
+      if (keep.length === items.length) continue;
+      keep.forEach((it, k) => { fn(it); im.setMatrixAt(k, m4); });
+      im.count = keep.length;
+      im.userData.items = keep;
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere();
+    }
+    return removed;
+  }
+
   /** 剔除与建筑/桥/码头占地重叠的实例（所有模块构建完之后调用一次） */
   function cullByFootprints(fp) {
     let removed = 0;
@@ -524,5 +564,5 @@ export function buildAquaticPlants(engine, { depthAt, sdf, scan, level = 0 }) {
   let tris = 0;
   for (const im of meshes) tris += (im.geometry.index.count / 3) * im.count;
   const stats = { lotusMask: mask, leafFloat: leafFloat.length, leafRaised: leafRaised.length, flowers: flowers.length, buds: buds.length, reeds: reeds.length, calamus: calamus.length, tris };
-  return { group, meshes, cullByFootprints, stats, mask };
+  return { group, meshes, cullByFootprints, cullReedsBySlots, stats, mask };
 }

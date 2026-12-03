@@ -710,6 +710,68 @@ const COLOR = /* glsl */ `
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.19, 0.17), clamp(cgN.y, 0.0, 1.0) * 0.25);
   }
 `;
+// ------------------------------------------------------------------ 第 2 轮（大观园）：槅扇棂心换色
+// 图集里的槅扇只画了朱红边框（leaf.0..3）与绿边框（leaf.4..7）两套、窗纸一种颜色。换色不再占图集：
+// 变体材质在着色器里把纹素按"朱红边框 / 窗纸 / 金"三个基色分解（3×3 线性解，mip 过滤后的混合色同样成立），
+// 再用目标边框色、纱色、金饰色重组。材质键 'painted:lf-<frame>-<gauze>'（kit.js materialFor），
+// 几何仍用 leaf.0..3 的 UV。frame: red | green | wood（本色木，金饰退为深色木线、无金属）| black；
+// gauze: paper（原窗纸）| rose（霞影纱 / 银红）| green（碧纱）| blue | white，或线性 RGB 数组。
+const srgbLin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };   // THREE.Color 默认按 sRGB 输入转线性
+export const LEAF_FRAMES = {
+  red: srgbLin(C.zhu),
+  green: srgbLin('#2e5e44'),
+  wood: [0.2, 0.125, 0.074],
+  black: [0.022, 0.02, 0.019],
+};
+export const LEAF_GAUZES = {
+  paper: srgbLin('#d8cfb4'),
+  rose: [0.74, 0.4, 0.38],     // 霞影纱"银红"（第四十回"软烟罗"）
+  green: [0.42, 0.58, 0.4],    // 碧纱
+  blue: [0.42, 0.52, 0.64],
+  white: [0.76, 0.75, 0.7],
+};
+const LEAF_GOLD = srgbLin(C.gold);
+/** 'painted:lf-wood-rose' 的后缀解析：返回 { frame, gauze }（未知名回落到 red / paper） */
+export function leafVariantName(frame = 'red', gauze = 'paper') {
+  const f = typeof frame === 'string' && LEAF_FRAMES[frame] ? frame : 'red';
+  const g = typeof gauze === 'string' && LEAF_GAUZES[gauze] ? gauze : 'paper';
+  return `lf-${f}-${g}`;
+}
+/** 槅扇换色材质（共享图集；frame/gauze 为名字或线性 RGB）。frame 'red' + gauze 'paper' 与 paintedMaterial() 等价。 */
+export function leafMaterial(frame = 'red', gauze = 'paper') {
+  const fc = Array.isArray(frame) ? frame : LEAF_FRAMES[frame] || LEAF_FRAMES.red;
+  const gc = Array.isArray(gauze) ? gauze : LEAF_GAUZES[gauze] || LEAF_GAUZES.paper;
+  const wood = frame === 'wood' || frame === 'black';
+  const goldT = wood ? fc.map((v) => v * 0.55) : LEAF_GOLD;
+  const key = `painted:lf:${fc.map((v) => v.toFixed(3))}:${gc.map((v) => v.toFixed(3))}:${wood ? 1 : 0}`;
+  return cached(key, () => {
+    const { map, mask } = atlasTextures();
+    // 基色矩阵 B（列：朱红边框、窗纸、金），目标矩阵 T；纹素 c → T · B⁻¹ · c
+    const B = new THREE.Matrix3().set(
+      LEAF_FRAMES.red[0], LEAF_GAUZES.paper[0], LEAF_GOLD[0],
+      LEAF_FRAMES.red[1], LEAF_GAUZES.paper[1], LEAF_GOLD[1],
+      LEAF_FRAMES.red[2], LEAF_GAUZES.paper[2], LEAF_GOLD[2]);
+    const T = new THREE.Matrix3().set(
+      fc[0], gc[0], goldT[0],
+      fc[1], gc[1], goldT[1],
+      fc[2], gc[2], goldT[2]);
+    const M = T.multiply(B.invert());
+    const m = proceduralMaterial({
+      name: 'painted-leaf',
+      params: { color: 0xffffff, map, roughness: 1, metalness: 1, roughnessMap: mask, metalnessMap: mask },
+      uniforms: { uNoise3D: { value: noiseTexture() }, uBump: { value: 0.004 }, uLfMap: { value: M }, uLfMetal: { value: wood ? 0 : 1 } },
+      head: HEAD + '\nuniform mat3 uLfMap;\nuniform float uLfMetal;',
+      color: LEAF_COLOR + COLOR, normal: NORMAL,
+      metalness: 'metalnessFactor *= uLfMetal;',
+      roughness: wood ? 'roughnessFactor = max(roughnessFactor, 0.62);' : '',
+    });
+    return m;
+  });
+}
+const LEAF_COLOR = /* glsl */ `
+  diffuseColor.rgb = max(uLfMap * diffuseColor.rgb, vec3(0.0));
+`;
+
 /** 共享彩画材质（图集 + 金/粗糙度掩码） */
 export function paintedMaterial(o = {}) {
   return cached('painted:' + (o.side ?? 0), () => {

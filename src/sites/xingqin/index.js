@@ -163,7 +163,9 @@ export function buildXingqinSite(engine) {
     for (const s of [1, -1]) {
       const g = fly[s];
       const yF = Y + g.userData.floors[1] - fh;
-      const x0 = (dgl.userData.footprint.w ?? 20) / 2 + 0.4, x1 = FX - (g.userData.footprint.w ?? 12) / 2 - 0.4;
+      // 端头：平坐栏杆在底层面阔外 0.12 m（buildTower balcony.out），复道首末柱退到栏杆外 0.55 m，
+      // 廊基压面石只伸到栏杆外皮（不再插进栏杆）；栏杆开口需 arch 的 balcony 缺口参数（见第 2 轮报告）
+      const x0 = (dgl.userData.footprint.w ?? 20) / 2 + 0.12 + 0.55, x1 = FX - (g.userData.footprint.w ?? 12) / 2 - 0.12 - 0.55;
       const xm = (x0 + x1) / 2;
       const loc = [[s * x0, TZ + 1.0, yD], [s * (xm - 1), TZ + 1.0, yD + (yF - yD) * 0.35], [s * (xm + 1), FZ + 1.6, yD + (yF - yD) * 0.65], [s * x1, FZ + 1.6, yF]];
       const P = loc.map(([lx, lz, y]) => { const [x, z] = S.w(lx, lz); return [x, y, z]; });
@@ -174,11 +176,12 @@ export function buildXingqinSite(engine) {
     }
   }
 
-  // ---------------------------------------------------------------- 花木：青松拂檐，玉兰绕砌（玉兰暂用 crabapple，见报告）
+  // ---------------------------------------------------------------- 花木：青松拂檐，玉兰绕砌
   const T = (lx, lz, sp, sz) => S.tree(lx, lz, sp, sz);
   for (const s of [-1, 1]) {
     T(s * 9.5, 31, 'pine', 11);  T(s * 19, 29, 'pine', 12.5); T(s * 17, 6, 'pine', 12);
-    T(s * 16.5, 13.5, 'crabapple', 7);  T(s * 8.5, -12.5, 'crabapple', 6.5); T(s * 21, -6, 'crabapple', 6.5);
+    // 玉兰绕砌（第十七回）：月台两侧、正殿两山与殿后台阶下（第 2 轮由 crabapple 换为 flora 的 magnolia）
+    T(s * 16.5, 13.5, 'magnolia', 7);  T(s * 8.5, -12.5, 'magnolia', 6.5); T(s * 21, -6, 'magnolia', 6.5); T(s * 15.5, 19.5, 'magnolia', 6);
     T(s * 24, -35, 'bai', 11); T(s * 40, -33, 'pine', 12); T(s * 40, -10, 'bai', 10.5);
     // 宫墙外：牌坊两侧的古松（孙温图中门前松林）
     T(s * 16, pfLz - 2.5, 'pine', 13.5); T(s * 27, FW + 6, 'pine', 14); T(s * 37, FW + 4, 'pine', 12.5); T(s * 21, pfLz + 4, 'pine', 12);

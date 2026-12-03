@@ -1,6 +1,6 @@
 // 院内小石沟（潇湘馆"开沟仅尺许"的引泉细流）：沿平滑曲线的卵石沟底 + 两侧乱石沟帮 + 细长条水面。
-// 归属：xiaoxiang。地形不下挖（heightfield 归 director/terrain），沟帮高出地面 0.1–0.2 m，水面在地面上 ~0.08 m，
-// 远看读成一道石砌细沟。水面用 water 模块的 createPoolWater（无 water 模块时退回简单深色水面）。
+// 归属：xiaoxiang。第 2 轮：地形沿 layout.DITCHES 下挖 0.2 m 浅沟（terrain-water 接口），沟底、水面随挖后的地面；
+// 沟帮乱石压在沟沿上（高出岸面 0.06–0.2 m），石板桥按两岸地面取高。没有浅沟时退回第 1 轮做法（水面在地面上 ~0.08 m）。水面用 water 模块的 createPoolWater（无 water 模块时退回简单深色水面）。
 //
 // buildBrook(engine, S, ctrl, o) → { pts（世界 [x,z] 采样点）, crossings, water（Promise<Object3D|null>）, len }
 //   S: CSite（取 kit、局部 → 世界）；ctrl: 局部控制点 [[lx,lz],…]（Catmull-Rom 平滑）
@@ -80,7 +80,7 @@ export function buildBrook(engine, S, ctrl, o = {}) {
       const x = P[i][0] + N[i][0] * side * off, z = P[i][1] + N[i][1] * side * off;
       if (!nearCross(x, z, 1.0)) {
         const yaw = Math.atan2(T[i][0], T[i][1]) + R.range(-0.25, 0.25);
-        const g = Math.min(G[i], heightAt(x, z));
+        const g = Math.min(heightAt(x, z), G[i] + 0.12);   // 沟帮石落在沟沿坡上（浅沟时比沟心高约 0.12 m）
         st.push();
         st.apply(new THREE.Matrix4().makeTranslation(x, 0, z).multiply(new THREE.Matrix4().makeRotationY(yaw)));
         box(st, [-W / 2, g - 0.18, -L / 2], [W / 2, g + H, L / 2], { aux: AUX_STONE, faces: { bottom: false } });
@@ -94,7 +94,9 @@ export function buildBrook(engine, S, ctrl, o = {}) {
   // 石板桥：一块长条青石横跨沟上（沿甬路方向宽 1.6 m）
   for (const c of crossings) {
     const tg = T[c.i], yaw = Math.atan2(tg[0], tg[1]);
-    const g = heightAt(c.x, c.z);
+    // 板面按两侧岸上地面取高（地形沿沟下挖后，沟心比两岸低 0.2 m）
+    const nn = [-tg[1], tg[0]];
+    const g = Math.max(heightAt(c.x, c.z), heightAt(c.x + nn[0] * 0.95, c.z + nn[1] * 0.95), heightAt(c.x - nn[0] * 0.95, c.z - nn[1] * 0.95));
     st.push();
     st.apply(new THREE.Matrix4().makeTranslation(c.x, 0, c.z).multiply(new THREE.Matrix4().makeRotationY(yaw)));
     box(st, [-(hw + 0.55), g - 0.1, -0.8], [hw + 0.55, g + 0.13, 0.8], { aux: AUX_STONE, faces: { bottom: false } });

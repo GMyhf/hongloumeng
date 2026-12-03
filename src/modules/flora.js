@@ -6,6 +6,9 @@
 //   蘅芜苑异草藤萝（第十七回"或有牵藤的，或有引蔓的，或垂山巅，或穿石隙，甚至垂檐绕柱，萦砌盘阶"；"藤萝薜荔""杜若蘅芜""紫芸青芷"）、
 //   稻香村田畦（第十七回"分畦列亩，佳蔬菜花，漫然无际"；第十八回"一畦春韭绿，十里稻花香"）、
 //   芦雪庵与紫菱洲的芦苇（第四十九回"四面都是芦苇掩覆"；第七十九回"蓼花苇叶"）。几何见 flora/garden.js、flora/fields.js。
+// 第 2 轮：蔷薇架顶水平藤（horizontal:true，带花，第十七回"满架蔷薇、宝相"）；攀石藤按射线贴合叠石面；
+//   芦苇丛混入红蓼（第七十九回"蓼花苇叶"），远景抽稀；蘅芜苑院内不撒野花，异草只有叶、红果（"或实若丹砂"）、
+//   小黄花（"或花如金桂"）（第十七回"一株花木也无"）；土山坡上春花灌丛（黄刺玫、野蔷薇）与山花。
 // 全部实例化（props/lod.js 的 InstSet），每次 applyShot 按投影像素选 LOD；构建后写 engine.registry.flora。
 // 贴地：flora/surface.js 俯视渲染各模块已建好的顶面（铺地、台基、地形），按 96 m 瓦片懒加载。
 import * as THREE from 'three';
@@ -17,7 +20,9 @@ import { TiledSurface } from '../flora/surface.js';
 import * as PL from '../flora/plants.js';
 import * as GD from '../flora/garden.js';
 import { buildField, fieldToWorld } from '../flora/fields.js';
+import { rockFitter } from '../flora/rockfit.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
+import * as HF from '../world/heightfield.js';
 import { headingToRotY } from '../world/layout.js';
 import { SHOTS } from '../world/shots.js';
 import * as Lay from '../world/layout.js';
@@ -64,10 +69,18 @@ function library(q) {
   // 第 1 轮：藤萝异草、芦苇、秧苗、菜花（src/flora/garden.js）。藤片为 1.5 × 1.5 m 单元，按挂点尺寸铺排
   L.vine = [0, 1, 2].map((i) => [GD.vineWall(R('vw' + i), { w: 1.5, h: 1.5, detail: det }), GD.vineWall(R('vw' + i), { w: 1.5, h: 1.5, detail: 0.3 })]);
   L.vineHang = [0, 1].map((i) => [GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: det }), GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: 0.3 })]);
-  const FCOL = ['purple', 'white', 'gold', 'red'];
+  // 第 2 轮：蔷薇宝相（带花的藤片，架顶与架柱）
+  L.vineRose = [0, 1, 2].map((i) => [GD.vineWall(R('vr' + i), { w: 1.5, h: 1.5, flowers: 0.13, detail: det }), GD.vineWall(R('vr' + i), { w: 1.5, h: 1.5, flowers: 0.13, detail: 0.3 })]);
+  L.vineRoseHang = [0, 1].map((i) => [GD.vineWall(R('vrh' + i), { w: 1.5, h: 1.5, hang: 5, depth: 0.12, flowers: 0.1, detail: det }), GD.vineWall(R('vrh' + i), { w: 1.5, h: 1.5, hang: 5, depth: 0.12, flowers: 0.1, detail: 0.3 })]);
+  L.polygonum = [0, 1].map((i) => [GD.polygonumClump(R('pg' + i), { h: 1.15 + i * 0.3, r: 0.22 + i * 0.06, stems: 5 + i * 2, detail: det }), GD.polygonumClump(R('pg' + i), { h: 1.15 + i * 0.3, r: 0.22 + i * 0.06, stems: 5 + i * 2, detail: 0.3 })]);
+  // 白花变体换种子 'hs1w'：原 'hs1' 的某片几何在镜头 10 的屏幕尺寸下着色出 NaN，经 bloom 晕成一团黑紫斑（原因未查清，见 docs/rounds/round2/flora.md）
+  L.hillShrub = ['yellow', 'white', 'leaf', 'yellow'].map((k, i) => [GD.hillShrub(R('hs' + i + (i === 1 ? 'w' : '')), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: det }), GD.hillShrub(R('hs' + i + (i === 1 ? 'w' : '')), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: 0.3 })]);
+  // 香草：0 紫 1 白 2 金 3 红；第 2 轮加 4 红果（丹砂）、5 只叶
+  const FCOL = ['purple', 'white', 'gold', 'red', 'berry', 'none'];
   L.herbF = FCOL.map((c, i) => [GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: det }), GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: 0.3 })]);
   L.fern = [0, 1].map((i) => [GD.herbFern(R('fn' + i), { h: 0.4 + i * 0.12, detail: det }), GD.herbFern(R('fn' + i), { h: 0.4 + i * 0.12, detail: 0.3 })]);
-  L.reed = [0, 1, 2].map((i) => [GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: det }), GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: 0.3 })]);
+  // 第 2 轮：芦苇加第三级远景粗级（成束宽叶条，见 garden.js reedSheaf）
+  L.reed = [0, 1, 2].map((i) => [GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: det }), GD.reedClump(R('rd' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08, culms: 10 + i * 3, detail: 0.3 }), GD.reedSheaf(R('rs' + i), { h: 1.6 + i * 0.35, r: 0.3 + i * 0.08 })]);
   L.rice = [0, 1, 2].map((i) => [GD.riceHill(R('ri' + i), { h: 0.16 + i * 0.025, detail: det }), GD.riceHill(R('ri' + i), { h: 0.16 + i * 0.025, detail: 0.3 })]);
   L.rape = [0, 1].map((i) => [GD.rapeFlower(R('rp' + i), { h: 0.6 + i * 0.12, detail: det }), GD.rapeFlower(R('rp' + i), { h: 0.6 + i * 0.12, detail: 0.3 })]);
   return L;
@@ -168,6 +181,9 @@ export async function build(engine) {
   const groundOk = (x, z) => (IS_TEST ? true : waterSDF(x, z) > 0.6);
   const ignoreSoft = ['paving', 'path', 'pond', 'bridge', 'pier', 'fuhai-revet', 'trail'];
   const onBuilding = (x, z, r = 0.05) => F.query(x, z, r, ignoreSoft).length > 0;
+  // 第 2 轮：不撒野花的院落（蘅芜苑：台地范围内）
+  const BARE = (HF.PADS || []).filter((p) => p.name === '蘅芜苑' && p.bb).map((p) => p.bb);
+  const inBare = (x, z) => BARE.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]);
   const addPlant = (kind, v, x, y, z, s, rot, pxN, pxM, pxF = 0) => {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(s, s, s));
     const set = sets.get(kind, v, pxN, pxM, null, pxF);
@@ -178,7 +194,7 @@ export async function build(engine) {
   // ------------------------------------------------------------------ 1. 墙根 / 台基根：杂草、苔藓
   const hard = F.items.filter((it) => !ignoreSoft.includes(it.tag) && it.type === 'r' && !/specimen|rock|jet|pool/.test(it.tag));
   const step = 0.4 / Math.sqrt(dens);
-  for (const it of hard) {
+  for (const it of String(engine.params?.get?.('floraSkip') || '').includes('hard') ? [] : hard) {
     const per = 4 * (it.hw + it.hd);
     if (per > 600) continue;
     const kf = keepFar(it.x, it.z);
@@ -250,7 +266,9 @@ export async function build(engine) {
   // 大观园：各院落四周（layout.SITES）
   for (const st of Object.values(Lay.SITES)) anchors.push([st.center[0], st.center[1], 40]);
   if (IS_TEST) anchors.push([0, 0, 12]);
-  for (const [ax, az, R] of anchors) {
+  // 调试：?floraSkip=wild,herb,hard（逗号分隔）跳过某一节
+  const SKIP = String(engine.params?.get?.('floraSkip') || '').split(',');
+  for (const [ax, az, R] of SKIP.includes('wild') ? [] : anchors) {
     if (!Number.isFinite(ax) || !Number.isFinite(az)) continue;
     const xi = ax >= 1200; // 西洋楼：修剪草坪，只点缀极少的小白花与三叶草状莲座
     const n = Math.round(R * R * (xi ? 0.05 : 0.4) * dens);
@@ -258,6 +276,7 @@ export async function build(engine) {
       const [dx, dz] = rng.disk();
       const x = ax + dx * R, z = az + dz * R;
       if (!groundOk(x, z) || F.query(x, z, 0.3, ['fuhai-clear']).length) continue;
+      if (!IS_TEST && inBare(x, z)) continue;   // 第 2 轮：蘅芜苑院内"一株花木也无"
       const near = IS_TEST ? 1 : 0.25 + 0.75 * Math.exp(-camD(x, z) / 40);
       if (rng.random() > near) continue;
       const y = surf.h(x, z);
@@ -454,7 +473,12 @@ export async function build(engine) {
   }
 
   // ------------------------------------------------------------------ 6. 第 1 轮：藤萝、异草、田畦挂点
-  await gardenSlots({ engine, S, sets, FM, root, rng: new RNG('flora-garden'), surf, IS_TEST, camD3, bump });
+  const tG0 = performance.now(), tiles0 = surf.renders;
+  await gardenSlots({ engine, S, sets, FM, root, rng: new RNG('flora-garden'), surf, IS_TEST, camD3, bump, inBare });
+  const tG1 = performance.now(), tiles1 = surf.renders;
+  hillShrubs({ engine, sets, rng: new RNG('flora-hill'), surf, IS_TEST, camD3, bump });
+  bump('ms-garden', Math.round(tG1 - tG0)); bump('tiles-garden', tiles1 - tiles0);
+  bump('ms-hill', Math.round(performance.now() - tG1)); bump('tiles-hill', surf.renders - tiles1);
 
   // ------------------------------------------------------------------ 收尾
   for (const s of sets.sets.values()) s.attach(engine, root);
@@ -476,12 +500,21 @@ export async function build(engine) {
  *   engine.slots.field [{ pos：田块中心（地坪高）, facing, size:[宽, 深], kind:'rice'（秧田）|'veg'（菜畦）|'flower'（花畦） }]
  */
 const HERB_SOFT = ['paving', 'path', 'pond', 'bridge', 'pier', 'trail', 'court', 'rock', 'rockery', 'rockface', 'revetment', 'specimen_tree', 'flora-pot'];
-async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD3, bump }) {
+async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD3, bump, inBare = () => false }) {
   const F = engine.footprints;
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-  const inst = (kind, v, x, y, z, rotY, sx, sy, sz, size, pxN, pxM, mat = null) => {
-    _q.setFromAxisAngle(Y, rotY); _p.set(x, y, z); _s.set(sx, sy, sz); _m.compose(_p, _q, _s);
+  /** q：可选的完整朝向（四元数）；缺省时绕 y 转 rotY */
+  const inst = (kind, v, x, y, z, rotY, sx, sy, sz, size, pxN, pxM, mat = null, q = null) => {
+    if (q) _q.copy(q); else _q.setFromAxisAngle(Y, rotY);
+    _p.set(x, y, z); _s.set(sx, sy, sz); _m.compose(_p, _q, _s);
     const set = sets.get(kind, v, pxN, pxM, mat);
+    set.add(_m, size);
+    bump(kind);
+  };
+  /** 带远景粗级（第三级）的实例：投影 > pxN 近景、> pxM 中景、> pxF 远景粗级 */
+  const instF = (kind, v, x, y, z, rotY, sx, sy, sz, size, pxN, pxM, pxF) => {
+    _q.setFromAxisAngle(Y, rotY); _p.set(x, y, z); _s.set(sx, sy, sz); _m.compose(_p, _q, _s);
+    const set = sets.get(kind, v, pxN, pxM, null, pxF);
     set.add(_m, size);
     bump(kind);
   };
@@ -489,15 +522,18 @@ async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD
   const dens = IS_TEST ? 1 : engine.quality.density;
   // ---- 藤萝：1.5 m 单元铺满挂点范围；上缘参差（上排随机缺块），石面与上排带垂下的藤缕
   const U = 1.5;
+  const fit = rockFitter(engine, (S.vine || []).filter((sl) => sl.host === 'rock'), IS_TEST);
+  const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3(), _rm = new THREE.Matrix4(), _qq = new THREE.Quaternion();
   for (const sl of S.vine || []) {
     const [w, h] = Array.isArray(sl.size) ? sl.size : [sl.size || U, sl.size || U];
     const f = (sl.facing ?? 180) * D2R, rotY = Math.PI - f;
     const nrm = [Math.sin(f), -Math.cos(f)], tx = [Math.cos(rotY), -Math.sin(rotY)];
     const [x0, y0, z0] = sl.pos;
+    const rose = sl.flower === 'rose';
     if (sl.host === 'column') {
       const r = Math.max(0.06, w / 2);
-      const key = 'vcol' + Math.round(r * 50);
-      if (!sets.lib[key]) sets.lib[key] = [0, 1].map((i) => [GD.vineColumn(new RNG(key + i), { r, h: U, detail: det }), GD.vineColumn(new RNG(key + i), { r, h: U, detail: 0.3 })]);
+      const key = (rose ? 'vcolR' : 'vcol') + Math.round(r * 50);
+      if (!sets.lib[key]) sets.lib[key] = [0, 1].map((i) => [GD.vineColumn(new RNG(key + i), { r, h: U, detail: det, flowers: rose ? 0.12 : 0 }), GD.vineColumn(new RNG(key + i), { r, h: U, detail: 0.3, flowers: rose ? 0.12 : 0 })]);
       const n = Math.max(1, Math.round(h / U)), sy = h / (n * U);
       for (let k = 0; k < n; k++) inst(key, rng.int(0, 1), x0, y0 + k * U * sy, z0, rng.range(0, 6.28), 1, sy, 1, U * sy, 40, 5, FM.vine);
       bump('vine-slot');
@@ -505,35 +541,90 @@ async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD
     }
     const nx = Math.max(1, Math.round(w / U)), ny = Math.max(1, Math.round(h / U));
     const sx = w / (nx * U), sy = h / (ny * U);
-    // 石面不平：藤片退进石内 0.1 m，叶片前后错落（depth 0.12），露在石外的像从石隙里长出来
+    if (sl.horizontal) {
+      // 第 2 轮：水平铺（蔷薇架顶）。pos = 架顶面中心，facing = 架的进深方向，size = [长, 进深]。
+      // 藤片局部 +z（叶面）朝上、局部 +y 沿 -facing；铺满整个架顶，长边两侧每隔一段垂下一片（"满架蔷薇"）。
+      _bz.set(0, 1, 0); _bx.set(tx[0], 0, tx[1]); _by.crossVectors(_bz, _bx);
+      _rm.makeBasis(_bx, _by, _bz); _qq.setFromRotationMatrix(_rm);
+      const dir = [-_by.x, -_by.z];   // 局部 +y 在世界里的水平方向
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const lx = -w / 2 + (i + 0.5) * (w / nx);
+        // 单元底边（局部 y=0）放在进深一侧，向局部 +y 铺 U*sy
+        const lz = -h / 2 + j * U * sy;
+        const x = x0 + tx[0] * lx - dir[0] * lz, z = z0 + tx[1] * lx - dir[1] * lz;
+        inst(rose ? 'vineRose' : 'vine', rng.int(0, 2), x, y0 + rng.range(0, 0.04), z, 0, sx * rng.sign() * rng.range(0.98, 1.04), sy * rng.range(0.98, 1.04), 1, U * Math.max(sx, sy), 40, 5, FM.vine, _qq);
+        // 第二层错开半格、略高，补满单层藤片之间的空当
+        if (rng.random() < 0.7) {
+          const ox = (i + 1 < nx ? 0.5 : -0.5) * (w / nx);
+          inst(rose ? 'vineRose' : 'vine', rng.int(0, 2), x + tx[0] * ox, y0 + 0.06 + rng.range(0, 0.04), z + tx[1] * ox, 0, sx * rng.sign() * rng.range(0.9, 1.0), sy * rng.range(0.9, 1.0), 1, U * Math.max(sx, sy), 40, 5, FM.vine, _qq);
+        }
+      }
+      // 两条长边：垂下的藤缕（竖直藤片，顶边贴架顶外缘，叶面朝外）
+      for (const sd of [-1, 1]) {
+        for (let i = 0; i < nx; i++) {
+          if (rng.random() < 0.35) continue;
+          const lx = -w / 2 + (i + rng.range(0.2, 0.8)) * (w / nx);
+          const hs = rng.range(0.35, 0.6);
+          const x = x0 + tx[0] * lx + nrm[0] * sd * (h / 2 - 0.05), z = z0 + tx[1] * lx + nrm[1] * sd * (h / 2 - 0.05);
+          inst(rose ? 'vineRoseHang' : 'vineHang', rng.int(0, 1), x, y0 + 0.05 - U * hs, z, sd > 0 ? rotY : rotY + Math.PI, rng.sign() * rng.range(0.7, 0.9), hs, 1, U * 0.9, 40, 5, FM.vine);
+        }
+      }
+      bump('vine-slot-h');
+      continue;
+    }
+    // 石面不平：第 2 轮起每个单元按射线贴合叠石面（rockFitter）；没有射线目标时退回旧做法（退进 0.1 m）
     const off = sl.host === 'rock' ? -0.1 : 0.02;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       if (j > 0 && rng.random() < 0.35 * (j / ny)) continue;
       const top = j === ny - 1;
       const hang = sl.host === 'rock' ? top || rng.chance(0.3) : top && rng.chance(0.35);
       const lx = -w / 2 + (i + 0.5) * (w / nx);
-      const x = x0 + tx[0] * lx + nrm[0] * off, z = z0 + tx[1] * lx + nrm[1] * off, y = y0 + j * U * sy;
-      inst(hang ? 'vineHang' : 'vine', rng.int(0, hang ? 1 : 2), x, y, z, rotY, sx * rng.sign() * rng.range(0.95, 1.05), sy * rng.range(0.9, 1.05), 1, U * Math.max(sx, sy), 40, 5, FM.vine);
+      const kind = hang ? (rose ? 'vineRoseHang' : 'vineHang') : rose ? 'vineRose' : 'vine';
+      const v = rng.int(0, hang ? 1 : 2), sgn = rng.sign() * rng.range(0.95, 1.05), syy = sy * rng.range(0.9, 1.05);
+      let x = x0 + tx[0] * lx + nrm[0] * off, z = z0 + tx[1] * lx + nrm[1] * off, y = y0 + j * U * sy;
+      if (sl.host === 'rock' && fit.ok) {
+        const r = fit.cell(x0 + tx[0] * lx, y + 0.5 * U * syy, z0 + tx[1] * lx, nrm, tx, U * sx, U * syy);
+        if (!r) { bump('vine-rock-miss'); continue; }   // 单元处没有石面（悬空）：不放
+        inst(kind, v, r.x, r.y, r.z, 0, sx * sgn * r.k, syy * r.k, 1, U * Math.max(sx, sy), 40, 5, FM.vine, r.q);
+        bump('vine-rock-fit');
+        continue;
+      }
+      inst(kind, v, x, y, z, rotY, sx * sgn, syy, 1, U * Math.max(sx, sy), 40, 5, FM.vine);
     }
     bump('vine-slot');
   }
+  if (fit.ok) bump('vine-rock-ms', Math.round(fit.ms()));
   // ---- 异草：挂点圆内成丛
-  for (const sl of S.herb || []) {
+  // 第 2 轮：芦苇丛里约两成换成红蓼（"蓼花苇叶"）；离各镜头机位远处抽稀（芦雪庵一带挂点很密），留下的略放大补覆盖
+  for (const sl of String(engine.params?.get?.('floraSkip') || '').includes('herb') ? [] : S.herb || []) {
     const R = Math.max(0.3, Number(Array.isArray(sl.size) ? sl.size[0] : sl.size) || 1);
     const kind = sl.kind || 'fragrant';
     const per = kind === 'reed' ? 2.2 : kind === 'fern' ? 1.6 : 2.6;
     const n = Math.min(220, Math.max(1, Math.round(Math.PI * R * R * per * dens)));
+    const bare = !IS_TEST && inBare(sl.pos[0], sl.pos[2]);
+    const dC = IS_TEST ? 0 : camD3(sl.pos[0], sl.pos[1], sl.pos[2]);
+    const keep = kind === 'reed' ? clampN(1 - (dC - 70) / 260, 0.3, 1) : 1;
+    // 红蓼的红穗只有几厘米，远处成亚像素的红点闪烁：只在离机位 55 m 内混入
+    const polyOk = dC < 55;
     for (let k = 0; k < n; k++) {
       const [dx, dz] = rng.disk();
       const x = sl.pos[0] + dx * R, z = sl.pos[2] + dz * R;
+      if (keep < 1 && rng.random() > keep) continue;
       // 铺地、院心、叠石上都可以长（"或穿石隙""萦砌盘阶"）；只避开房屋、墙、廊
       if (!IS_TEST && F.query(x, z, 0.15, HERB_SOFT).length) continue;
       const y = IS_TEST ? sl.pos[1] : surf.h(x, z);
-      if (!IS_TEST && Math.abs(y - sl.pos[1]) > 3) continue;
-      const s = rng.range(0.75, 1.2), rot = rng.range(0, 6.28);
-      if (kind === 'reed') inst('reed', rng.int(0, 2), x, y, z, rot, s, s * rng.range(0.85, 1.1), s, 2.0 * s, 40, 6);
-      else if (kind === 'fern') inst('fern', rng.int(0, 1), x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
-      else inst('herbF', rng.random() < 0.55 ? 0 : rng.int(1, 3), x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
+      if (!IS_TEST && !(Math.abs(y - sl.pos[1]) <= 3)) continue;
+      const s = rng.range(0.75, 1.2) * (keep < 1 ? 1 + 0.35 * (1 - keep) : 1), rot = rng.range(0, 6.28);
+      if (kind === 'reed') {
+        if (polyOk && rng.random() < 0.2) inst('polygonum', rng.int(0, 1), x, y, z, rot, s, s * rng.range(0.85, 1.1), s, 1.4 * s, 40, 6);
+        else instF('reed', rng.int(0, 2), x, y, z, rot, s, s * rng.range(0.85, 1.1), s, 2.0 * s, 90, 89, 3);  // 细叶中景级基本不用：90 px 以下直接用成束宽叶条
+      } else if (kind === 'fern') inst('fern', rng.int(0, 1), x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
+      else {
+        // 蘅芜苑：只叶为主，少量红果、小黄花；别处照旧四色香草
+        const r = rng.random();
+        const v = bare ? (r < 0.62 ? 5 : r < 0.84 ? 4 : 2) : r < 0.55 ? 0 : rng.int(1, 3);
+        inst('herbF', v, x, y, z, rot, s, s, s, 0.5 * s, 24, 4);
+      }
     }
     bump('herb-slot');
   }
@@ -560,6 +651,63 @@ async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD
     bump('field-' + (sl.kind || 'veg'));
   }
 }
+
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ------------------------------------------------------------------ 第 2 轮：土山坡上的春花灌丛与山花
+/**
+ * 主山（凸碧山庄，镜头 10）等土山坡面：黄刺玫 / 野蔷薇一类的春花灌丛（hillShrub）成团，间以只叶的荆条酸枣，
+ * （试过草坡上单撒山花：几厘米的花在 40 m 外只剩彩色噪点，已去掉）。只种在离镜头 1–10 机位 160 m 内的土山上（hillsAt > 0.8），
+ * 避开路、叠石、建筑与水（与 terrain-water 的山道、rockery 叠石协调）；机位 15 m 内不种（不挡镜头）。
+ */
+function hillShrubs({ engine, sets, rng, surf, IS_TEST, camD3, bump }) {
+  if (IS_TEST || typeof HF.hillsAt !== 'function' || String(engine.params?.get?.('floraSkip') || '').includes('hill')) return;
+  const F = engine.footprints;
+  const dens = engine.quality.density;
+  const cams = SHOTS.filter((s) => s.id <= 10).map((s) => s.pos);
+  const GH = Lay.GARDEN.half, GC = Lay.GARDEN.center;
+  const cell = 2.2 / Math.sqrt(Math.max(0.3, dens));
+  const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const put = (kind, v, x, y, z, s, pxN, pxM) => {
+    _q.setFromAxisAngle(Y, rng.range(0, 6.28)); _p.set(x, y, z); _s.set(s, s * rng.range(0.85, 1.1), s); _m.compose(_p, _q, _s);
+    const set = sets.get(kind, v, pxN, pxM);
+    set.add(_m, set.unit * s);
+    bump(kind);
+  };
+  const blocked = (x, z, r) => F.query(x, z, r).length > 0;
+  // rockery 在主山上推的灌木挂点（vegetation 种的绿灌丛）：春花灌丛离开它们 2 m，两者错落成团
+  const veg = [];
+  for (const k in engine.slots) for (const sl of engine.slots[k] || []) if ((k === 'specimen_tree' || sl.tag === 'specimen_tree' || sl.tag === 'shrub') && sl.pos) veg.push(sl.pos);
+  const nearVeg = (x, z) => veg.some((p) => Math.abs(p[0] - x) < 2.2 && Math.abs(p[2] - z) < 2.2);
+  for (let gx = GC[0] - GH[0]; gx < GC[0] + GH[0]; gx += cell) {
+    for (let gz = GC[1] - GH[1]; gz < GC[1] + GH[1]; gz += cell) {
+      const x = gx + rng.random() * cell, z = gz + rng.random() * cell;
+      const hh = HF.hillsAt(x, z);
+      if (hh < 0.8) continue;
+      if (HF.gardenSD(x, z) > -5 || waterSDF(x, z) < 2) continue;
+      const g = heightAt(x, z);
+      const dC = camD3(x, g, z);
+      if (dC > 160) continue;
+      let dMin = 1e9; for (const p of cams) dMin = Math.min(dMin, Math.hypot(x - p[0], z - p[2]));
+      if (dMin < 15) continue;
+      // 成团：中尺度噪声（≈ 12–20 m 的灌丛团与草坡空地）
+      const cl = 0.5 + 0.5 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 2.3) * Math.cos(z * 0.17 - x * 0.06);
+      // 山花不再单撒（几厘米的花在 40 m 外只剩彩色噪点），春花都开在灌丛上
+      const pS = (0.16 + 0.9 * cl * cl * cl) * smooth01(hh, 0.8, 2.5);
+      const kf = clampN(1.2 - dC / 140, 0.3, 1);
+      const r = rng.random();
+      if (r < pS * kf) {
+        if (blocked(x, z, 0.9) || nearVeg(x, z)) continue;
+        const y = surf.h(x, z);
+        if (!Number.isFinite(y) || Math.abs(y - g) > 0.2) continue;   // 落在石头、台阶上（NaN 也挡掉）
+        if (!(surf.normal(x, z, 0.8)[1] >= 0.72)) continue;   // 太陡
+        const k = rng.random();
+        put('hillShrub', k < 0.36 ? 0 : k < 0.52 ? 3 : k < 0.72 ? 1 : 2, x, y - 0.04, z, rng.range(1.0, 1.5), 30, 5);
+      }
+    }
+  }
+}
+const smooth01 = (v, a, b) => { const t = clampN((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 // ------------------------------------------------------------------ 测试
 export async function test(engine) {
@@ -614,7 +762,8 @@ export async function test(engine) {
 
 async function worldTest(engine) {
   for (const o of engine.scene.children) if (o.name === 'testGround') o.visible = false;
-  const mods = (engine.params.get('mods') || 'terrain,water,jiuzhou,fuhai,xiyanglou,rockery,vegetation').split(',').filter(Boolean);
+  // 第 2 轮：默认模块换成大观园的（原来是圆明园的 jiuzhou/fuhai/xiyanglou，加载失败报错）
+  const mods = (engine.params.get('mods') || 'terrain,water,yihong,hengwu,ouxiang,rockery,vegetation').split(',').filter(Boolean);
   for (const name of mods) {
     const t = performance.now();
     try { const m = await import(`./${name}.js`); const before = new Set(engine.scene.children); await m.build(engine); (engine.moduleRoots ||= {})[name] = engine.scene.children.filter((c) => !before.has(c)); } catch (e) { console.error(`[flora] test: ${name} 构建失败`, e.stack || e); }

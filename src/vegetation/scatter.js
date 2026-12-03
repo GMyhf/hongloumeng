@@ -274,7 +274,10 @@ export function scatterWorld(engine, sys, lib) {
   };
   withRng(new RNG('hlm-veg-frame'), () => {
     let nF = 0;
-    for (const [sp, x, z, sc, face] of engine.registry.frameTrees || []) {
+    for (const [sp0, x, z, sc, face] of engine.registry.frameTrees || []) {
+      // 第 2 轮：先按别名解析（'杏'、'haitang'、库缺时的 ALIAS_FALLBACK），再判断库里有没有
+      const k0 = String(sp0).toLowerCase();
+      const sp = resolveSp(ALIAS[k0] || ALIAS[sp0] || k0, lib);
       if (!lib[sp]?.length || waterSDF(x, z) < 1.0 || !trunkFree(x, z)) continue;
       const yaw = face != null ? L.headingToRotY(face) - Math.PI / 2 + R.range(-0.3, 0.3) : undefined;
       if (plant(sp, x, z, sc * R.range(0.95, 1.05), { force: true, yaw })) nF++;
@@ -448,6 +451,8 @@ export function scatterWorld(engine, sys, lib) {
       if (edgeSD(x, z) > -4 || waterSDF(x, z) < 2.5) continue;
       const pd = hasPad ? HF.padSD(x, z, 80) : 80;
       if (pd < 0 && !archPresent) continue;
+      // 第 2 轮：蘅芜苑院内"一株花木也无"，灌木也不种（异草藤萝由 flora 的 herb/vine 挂点负责）
+      if (pd < 0 && COURT_W[padName(x, z)] === null) continue;
       const hh = hasHills ? HF.hillsAt(x, z) : 0;
       const grove = noiseA.fbm2(x / 55 + 3.1, z / 55, 3);
       const clump = noiseB.fbm2(x / 24 + 7.7, z / 24, 2);

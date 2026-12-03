@@ -13,6 +13,7 @@ export const MODULE_ORDER = [
   'daoxiang',     // 稻香村
   'ouxiang',      // 藕香榭、紫菱洲（缀锦楼）、暖香坞（蓼风轩）、芦雪庵
   'longcui',      // 栊翠庵、凸碧山庄、凹晶溪馆、嘉荫堂
+  'mansions',     // 园外府邸：荣国府、宁国府、会芳园、园门前空场与夹道（city 第 2 轮）
   'rockery',      // 太湖石/黄石假山、驳岸叠石（避让建筑 footprints）
   'vegetation',   // 柳、竹、松柏、槐、梧桐、芭蕉、海棠、梨、桃杏、梅（避让 footprints）
   'flora',        // 草地、花卉、苔藓、菜畦稻田
