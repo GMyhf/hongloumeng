@@ -1,0 +1,110 @@
+// gate：大观园正门、园墙（粉墙灰瓦）。翠嶂叠石由 rockery 的峰石林与陡坎生成（layout.SCARPS / rockery PEAK_SITES）。
+// 第十七回：正门五间，上面筒瓦泥鳅脊（卷棚），门栏窗槅皆细雕新鲜花样，并无朱粉涂饰，一色水磨群墙，
+// 下面白石台阶，凿成西番草花样；左右一望，皆雪白粉墙，下面虎皮石，随势砌去。
+// 阶段 0 体量：第 1 轮 xingqin 代理（兼管正门）细化门饰与"曲径通幽"山洞蹬道。
+import * as ARCH from '../arch-cn/index.js';
+import * as L from '../world/layout.js';
+import { gardenSD, heightAt, waterSDF } from '../world/heightfield.js';
+import { siteOf, newOut, finishOut, siteTest, viewDistance } from '../sites/common.js';
+
+const ISO = -2.5; // 园墙中线：园界内 2.5 m
+
+/** 园墙中线：自正门西侧起，向西→北→东→南绕一圈，回到正门东侧 */
+function wallPath(gx, gw) {
+  const G = L.GARDEN, hx = G.half[0] + ISO, hz = G.half[1] + ISO, [cx, cz] = G.center;
+  const C = [[gx - gw, cz + hz], [cx - hx, cz + hz], [cx - hx, cz - hz], [cx + hx, cz - hz], [cx + hx, cz + hz], [gx + gw, cz + hz]];
+  const pts = [];
+  for (let i = 0; i < C.length - 1; i++) {
+    const [ax, az] = C[i], [bx, bz] = C[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 8));
+    for (let k = 0; k < n; k++) pts.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+  }
+  pts.push(C[C.length - 1]);
+  return pts;
+}
+
+function buildGardenWall(engine, gateHalf) {
+  const t0 = performance.now();
+  const gx = L.SITES.zhengmen.center[0];
+  const P = wallPath(gx, gateHalf).map(([x, z]) => [x, heightAt(x, z), z]);
+  const S = [0]; for (let i = 1; i < P.length; i++) S.push(S[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]));
+  const sAt = (x, z) => { let b = 0, bd = 1e9; for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - x, P[i][2] - z); if (d < bd) { bd = d; b = i; } } return S[b]; };
+  const F = engine.footprints;
+  const blocked = (x, z, r) => (F ? F.query(x, z, r).some((it) => !/grove|gardenwall|trail/.test(it.tag || '')) : false);
+  // 门楼：后门（北墙正中）、东角门（通宁府）、西角门
+  const G = L.GARDEN, hz = G.half[1] + ISO, hx = G.half[0] + ISO;
+  const GATES = [
+    { at: [0, -hz], heading: 0, name: '后门' },
+    { at: [hx, 130], heading: 90, name: '东角门' },
+    { at: [-hx, 150], heading: 270, name: '西角门' },
+  ];
+  const gates = [];
+  for (const g of GATES) {
+    const [x, z] = g.at;
+    if (waterSDF(x, z) < 6 || blocked(x, z, 6)) continue;
+    const vd = viewDistance(x, z, 10);
+    gates.push({ at: sAt(x, z), heading: g.heading, name: g.name, bays: [3.6], tiles: 'grey', detail: vd < 200 ? 0.6 : 0.35, lod: vd < 200 ? 'near' : 'far' });
+  }
+  // 水关：沁芳溪自会芳园穿墙入园处（沿线连续水面 3–40 m）
+  const wet = (sv) => { const i = Math.min(P.length - 2, Math.max(0, S.findIndex((v) => v >= sv) - 1)); const t = (sv - S[i]) / Math.max(1e-6, S[i + 1] - S[i]); const x = P[i][0] + (P[i + 1][0] - P[i][0]) * t, z = P[i][2] + (P[i + 1][2] - P[i][2]) * t; return waterSDF(x, z) < 1.5; };
+  const total = S[S.length - 1];
+  const wgSpans = [];
+  { let s0 = null; for (let sv = 0; sv <= total; sv += 0.5) { const w = wet(sv); if (w && s0 === null) s0 = sv; if (!w && s0 !== null) { if (sv - s0 >= 3 && sv - s0 <= 40) wgSpans.push([s0 - 0.5, sv]); s0 = null; } } }
+  const ptAt = (sv) => { let i = 1; while (i < P.length - 1 && S[i] < sv) i++; const t = Math.min(1, Math.max(0, (sv - S[i - 1]) / Math.max(1e-6, S[i] - S[i - 1]))); const x = P[i - 1][0] + (P[i][0] - P[i - 1][0]) * t, z = P[i - 1][2] + (P[i][2] - P[i - 1][2]) * t; return [x, heightAt(x, z), z]; };
+  const wall = ARCH.buildGardenWall(P, {
+    style: 'white', height: L.GARDEN.wall.height, thickness: L.GARDEN.wall.thickness, capTiles: 'grey', chunk: 120, step: 6, gates, gaps: wgSpans,
+    detail: engine.quality.detail, lod: 'near', rng: engine.rng('gardenwall'),
+    skip: (x, z) => waterSDF(x, z) < 1.5 || blocked(x, z, 1.4),
+  });
+  if (F) {
+    for (const R of wall.userData.runs) F.addPath(R, 0.9, 'gardenwall');
+    for (const g of wall.userData.gates) { g.group.updateMatrixWorld(true); ARCH.footprintTo(engine, g.group); }
+  }
+  let tris = 0;
+  const gateGroups = wall.userData.gates.map((g) => g.group);
+  for (const g of gateGroups) wall.remove(g);
+  if (gateGroups.length) {
+    const merged = ARCH.mergeByMaterial(gateGroups, { name: 'gardenwall-gates' });
+    engine.add(merged, { castShadow: true, receiveShadow: true });
+    tris += merged.userData.triangles;
+  }
+  const wgs = [];
+  for (const [s0, s1] of wgSpans) {
+    try {
+      const g = ARCH.buildWaterGate(ptAt(s0), ptAt(s1), { height: L.GARDEN.wall.height, thickness: 0.9, style: 'white', capTiles: 'grey', detail: engine.quality.detail, lod: 'near', name: '沁芳闸' });
+      wgs.push(g);
+      if (F) F.addPath(g.userData.footprint.path, 1.2, 'gardenwall');
+    } catch (e) { console.error('[gate] 水关构建失败', e.stack || e); }
+  }
+  if (wgs.length) {
+    const merged = ARCH.mergeByMaterial(wgs, { name: 'gardenwall-watergates' });
+    engine.add(merged, { castShadow: true, receiveShadow: true });
+    tris += merged.userData.triangles;
+  }
+  for (const c of wall.children) tris += c.userData.triangles || 0;
+  engine.add(wall, { castShadow: true, receiveShadow: true });
+  engine.registry.gardenWall = { length: wall.userData.length, gates: wall.userData.gates.map((g) => ({ pos: g.pos, heading: g.heading })), runs: wall.userData.runs, waterGates: wgSpans.length };
+  console.log(`[gate] 园墙 ${Math.round(wall.userData.length)} m，${gateGroups.length} 座门楼，${wgs.length} 座水关，${(tris / 1e3).toFixed(0)} k 三角形，${Math.round(performance.now() - t0)} ms`);
+}
+
+export async function build(engine) {
+  const t0 = performance.now();
+  const out = newOut('gate');
+  const S = siteOf(engine, 'zhengmen', out);
+  // 正门：五间，卷棚（泥鳅脊）灰筒瓦，白石台阶；门洞在园墙线上（园墙中线在园界内 2.5 m）
+  const wallZ = L.GARDEN.center[1] + L.GARDEN.half[1] + ISO;           // 世界 z
+  const lz = wallZ - S.cz;                                             // 朝南：局部 z = 世界 z − 中心
+  const g = S.hall(0, lz, 'S', {
+    n: 5, bw: 4.2, depth: 8.5, roof: 'juanpeng_xieshan', tiles: 'grey', painting: 'plain', columnColor: 'red',
+    doors: { front: 'gatemid', back: 'gatemid', sides: 'wall' }, platform: { height: 0.9, material: 'marble', steps: 'both' },
+  }, { slots: true, text: '大观园', name: '正门' });
+  const half = (g.userData.footprint?.hw ?? 12) + 0.6;
+  // 正门前的白石甬路（园外）与门内到翠嶂的甬路
+  out.groups.push(ARCH.buildPavingPath([[0, wallZ + 22], [0, wallZ + 5]], { width: 6, style: 'slab', heightAt, detail: S.detail }));
+  out.groups.push(ARCH.buildPavingPath([[0, wallZ - 5], [0, wallZ - 18], [-6, wallZ - 26]], { width: 2.6, style: 'pebble', heightAt, detail: S.detail }));
+  const tris = finishOut(engine, out, 'gate');
+  buildGardenWall(engine, half);
+  console.log(`[gate] 正门 ${(tris / 1e3).toFixed(0)} k 三角形，共 ${Math.round(performance.now() - t0)} ms`);
+}
+
+export async function test(engine) { return siteTest(engine, build, [1, 11]); }

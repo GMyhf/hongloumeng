@@ -1,0 +1,17 @@
+hongloumeng —— 《红楼梦》大观园程序化重建
+
+本项目的底座移植自两个项目：
+
+1. yuanmingyuan（圆明园程序化重建，同一作者）
+     https://github.com/GMyhf/yuanmingyuan  （commit a7b43a3）
+   移植部分：src/arch-cn/、src/rockery/、src/vegetation/、src/flora/、src/water/、src/terrain/、src/props/、
+   src/bake/ 的通用部分、src/modules/ 中的通用模块（terrain、water、rockery、vegetation、flora、props、clouds、arch_cn），
+   src/sites/common.js（由 src/sites/changchun/site.js 改写），以及 tools/。
+
+2. athenaion（yuanmingyuan 的渲染引擎来源）
+     https://github.com/Leonxlnx/athenaion  （commit 9b8bd23）
+     Copyright (c) 2026 Leon Lin，MIT 许可，全文见 LICENSE.athenaion。
+   涉及：src/core/、src/sculpt/ 的通用部分、src/materials/、src/video/、src/main.js、src/test/、tools/ 中的大部分脚本。
+
+大观园的布局、地形、水系、镜头、景区模块（src/world/、src/modules/ 中的景区模块）为本项目新写，
+依据曹雪芹《红楼梦》第十六至十八回等原文。参考图的出处与许可见 refs/SOURCES.md。
