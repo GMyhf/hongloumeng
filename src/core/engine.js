@@ -15,6 +15,7 @@ import { dirFromAzEl, SUN as SUN_DEFAULT } from '../world/layout.js';
 import { LOOKS } from '../world/looks.js';
 import { installShadowCull, updateShadowView, SHADOW_CULL, fitCascades, noteDefaultCascades, CASCADE_FIT } from './shadowcull.js';
 import { InstanceCuller } from './instcull.js';
+import { snowPatch, snowCacheKey } from './snow.js'; // snow r3：雪景积雪层（只在雪景镜头换用积雪着色器变体）
 
 const LIT = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial;
 
@@ -75,6 +76,9 @@ export class Engine {
     const d = dirFromAzEl(SUN_DEFAULT.azimuth, SUN_DEFAULT.elevation);
     this.lighting.setSun(new THREE.Vector3(...d));
     this.pipeline = new Pipeline(renderer, width, height, quality);
+    // perf r3（确定性）：首次绘制监视（见 _watchDraws）。必须装在 installShadowCull 之前——它的剖析模式会把
+    // renderer.renderBufferDirect 换回安装时取到的函数
+    this._progWatch = this._watchDraws();
     // perf r3：阴影投射者剔除（影子落不进画面的、小于一个纹素的网格不进阴影通道）；?shadowCull=0 关闭以作对比
     installShadowCull(renderer, this.lighting, quality);
     SHADOW_CULL.enabled = params?.get?.('shadowCull') !== '0';
@@ -100,6 +104,53 @@ export class Engine {
   }
 
   rng(label) { return new RNG(String(label)); }
+  /** perf r3：按机位缓存的离屏渲染（倒影等）注册作废函数；renderStill 重做样本时调用 */
+  onCacheReset(fn) { (this.cacheResetHooks ||= []).push(fn); }
+  _resetCaches() {
+    for (const fn of this.cacheResetHooks || []) fn();
+    if (this.lighting) this.lighting._csKey = ''; // 云影图
+  }
+  /**
+   * perf r3（确定性）：记录"着色器程序 × 渲染目标 × 管线相关的材质状态"的组合是否画过。
+   * 实测 Metal（ANGLE）上一个组合在页面里第一次被绘制的那一帧，着色结果与之后各帧有半浮点末位差
+   * （flora 叶片材质最明显：镜头 13 单渲与排在别的镜头后渲染差 4 像素、各 1 个色阶；只换渲染目标也会触发）；
+   * 程序源码、uniform、贴图、绘制顺序都已逐项核对相同，属驱动层行为（推测是按状态特化的管线首次创建）。
+   * renderStill 据此把含"首次绘制"的累积丢弃重做。
+   */
+  _watchDraws() {
+    const R = this.renderer, rbd = R.renderBufferDirect, props = R.properties, w = { fresh: false };
+    const seen = new WeakMap(), rtId = new WeakMap(), layoutOf = new WeakMap(), layoutIds = new Map(); let nRt = 0;
+    // 顶点布局签名（属性名、数组类型、分量数、归一化、交错；索引类型）：Metal 的管线状态含顶点描述
+    const layout = (g, o) => {
+      let L = layoutOf.get(g);
+      if (L === undefined) {
+        const parts = [];
+        for (const [n, a] of Object.entries(g.attributes)) parts.push(n + ':' + (a.isInterleavedBufferAttribute ? 'i' + a.data.stride + '/' + a.offset : '') + a.array.constructor.name + a.itemSize + (a.normalized ? 'n' : '') + (a.isInstancedBufferAttribute ? 'I' : ''));
+        parts.push('idx:' + (g.index ? g.index.array.constructor.name : '-'));
+        const sig = parts.join(',');
+        L = layoutIds.get(sig);
+        if (L === undefined) layoutIds.set(sig, (L = layoutIds.size + 1));
+        layoutOf.set(g, L);
+      }
+      return L * 4 + (o.instanceColor ? 2 : 0) + (o.isInstancedMesh ? 1 : 0);
+    };
+    R.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+      const r = rbd.call(this, camera, scene, geometry, material, object, group);
+      const prog = props.get(material).currentProgram;
+      if (prog) {
+        const rt = R.getRenderTarget();
+        let id = 0;
+        if (rt) { id = rtId.get(rt); if (id === undefined) rtId.set(rt, (id = ++nRt)); }
+        const m = material;
+        const key = id + '|' + layout(geometry, object) + '|' + (m.transparent ? 1 : 0) + (m.depthWrite ? 2 : 0) + (m.depthTest ? 4 : 0) + (m.alphaToCoverage ? 8 : 0) + (m.colorWrite ? 16 : 0) + (m.polygonOffset ? 32 : 0) + (m.stencilWrite ? 64 : 0) + '|' + m.side + '|' + m.blending + '|' + (m.premultipliedAlpha ? 1 : 0) + '|' + (object.isLine ? 'L' : object.isPoints ? 'P' : m.wireframe ? 'W' : 'T');
+        let set = seen.get(prog);
+        if (!set) seen.set(prog, (set = new Set()));
+        if (!set.has(key)) { set.add(key); w.fresh = true; }
+      }
+      return r;
+    };
+    return w;
+  }
   onUpdate(fn) { this.updates.push(fn); }
 
   add(obj, { castShadow = true, receiveShadow = true } = {}) {
@@ -131,9 +182,12 @@ export class Engine {
       for (const k in atmo) shader.uniforms[k] = atmo[k];
       if (lit) Object.assign(shader.uniforms, csmU);
       if (prev) prev.call(this, shader, renderer);
+      if (snow) snowPatch(shader, this);
     };
     const baseKey = mat.userData.shaderKey || (prev ? prev.toString() : '');
-    mat.customProgramCacheKey = () => `${baseKey}|cg|${lit ? 'csm' + this.quality.cascades : ''}`;
+    // snow r3：受光材质追加积雪层注入（src/core/snow.js，只在雪景镜头换用积雪变体）；?snowPatch=0 不注入
+    const snow = lit && this.params?.get?.('snowPatch') !== '0';
+    mat.customProgramCacheKey = () => `${baseKey}|cg|${lit ? 'csm' + this.quality.cascades : ''}${snow ? snowCacheKey() : ''}`;
     mat.needsUpdate = true;
   }
 
@@ -208,6 +262,9 @@ export class Engine {
 
     // reset grade/atmo/sky to defaults, then apply shot overrides
     this._restoreDefaults();
+    // look r3：太阳派生量（SKY.uSunIrr、ATMO.uSunColor）跟随本镜头自己的太阳（快照里是白天参考值，白天 1–11 不变；
+    // 雪景 12、月夜 13 的云、霾、水体散射随之降到各自的光量级）。looks 里显式给的 atmo.uSunColor 仍在其后覆盖。
+    this.lighting._syncSkyUniforms();
     for (const [k, v] of Object.entries(shot.grade || {})) setUniform(GRADE, k, v);
     for (const [k, v] of Object.entries(shot.atmo || {})) setUniform(ATMO, k, v);
     for (const [k, v] of Object.entries(shot.sky || {})) setUniform(SKY, k, v);
@@ -281,10 +338,15 @@ export class Engine {
   async renderStill(spp = this.quality.spp) {
     const t0 = performance.now();
     this.ensurePatched();
+    const watch = this._progWatch;
     this.pipeline.begin();
     const gl = this.renderer.getContext();
+    let redo = 0, fresh = false;
+    const frame0 = SKY.uFrame.value;
     for (let i = 0; i < spp; i++) {
+      watch.fresh = false;
       this.renderSample(i, { jitter: spp > 1 });
+      fresh ||= watch.fresh;
       // keep the GPU queue short (avoids driver timeouts on long renders): wait on a fence
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
@@ -292,11 +354,23 @@ export class Engine {
         for (let k = 0; k < 20000 && gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED; k++) await new Promise((r) => setTimeout(r, 2));
         gl.deleteSync(sync);
       } else await new Promise((r) => setTimeout(r, 0));
+      // perf r3（确定性）：这一轮累积里有"首次绘制"的组合 → 整轮丢弃重做（复原逐样本计数，作废按机位缓存的倒影、云影）。
+      // 这样同一镜头无论单独渲染还是排在别的镜头之后，所有样本都出自"非首次"的绘制，结果逐像素一致。
+      // 首次组合几乎都出现在第 0 个样本（第一个镜头、雪景 / 月夜的新变体），重做代价通常只是一个样本。
+      if (fresh && (i === 0 || i === spp - 1) && redo < 2) {
+        redo++; fresh = false;
+        SKY.uFrame.value = frame0;
+        this._resetCaches();
+        this.pipeline.begin();
+        i = -1;
+      }
     }
+    watch.fresh = false;
     this.pipeline.resolve(null, 0);
+    if (watch.fresh) this.pipeline.resolve(null, 0); // 后处理程序第一次绘制：同理再解析一次（只读累积缓冲，可重复）
     const info = this.renderer.info;
     this.stats = {
-      spp, renderMs: Math.round(performance.now() - t0),
+      spp, redo, renderMs: Math.round(performance.now() - t0),
       calls: this.pipeline.sceneInfo?.calls, triangles: this.pipeline.sceneInfo?.triangles,
       geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length,
     };

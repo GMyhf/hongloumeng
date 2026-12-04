@@ -183,7 +183,8 @@ export function buildNuanxiang(engine, out) {
     doors: { front: 'mixed', back: 'wall', sides: 'wall' }, platform: { height: 0.45, material: 'bluestone', steps: 'front' } },
   { slots: true, text: '暖香坞', name: '暖香坞' });
   // 游廊：正门内 → 蓼风轩前；中途分一支向西到暖香坞前
-  S.corridor([[xs + 1.4, 0], [-3.6, 0], [3.6, 0]], { width: 2.3, height: 2.6, bay: 3.0, seats: 'both', ends: true });
+  // 第 3 轮 sites：廊下灯位（buildCorridor 每 3 间一盏羊角灯）
+  ARCH.publishSlots(S.engine, S.corridor([[xs + 1.4, 0], [-3.6, 0], [3.6, 0]], { width: 2.3, height: 2.6, bay: 3.0, seats: 'both', ends: true, lanterns: 2 }));
   S.corridor([[-3.6, -1.2], [-3.6, -5.6]], { width: 2.3, height: 2.6, bay: 2.8, seats: 'both', ends: true });
   S.clear(xs, zw, xn, ze);
   // 院中：梅一株（暖香坞冬景，"寒梅"）、海棠；墙根竹

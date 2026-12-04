@@ -7,13 +7,16 @@
 //   "此处……山上有镜面白石一块，正是迎面留题处。"（宝玉题"曲径通幽"）  "说着，进入石洞来。"
 // 参考：refs/ref1.png（孙温全景图正门后的青绿叠石与穿山小径）。
 //
-// 形体：沿东西向山脊排三列"石笋"（前列矮、脊列高、后列中），每根是一串收腰的圆锥台（"瘦"），顶上常有外挑的头
-// （"鬼怪""猛兽"），相邻石笋间有横向的石梁（"纵横拱立"）；底部一道连续的石基把它们连成一座山。
-// 皱：沿竖向拉长的溶蚀沟 + 团块起伏；透/漏：两组噪声零值面相交的孔道（只在离地 1.5 m 以上）。
-// 曲径（heightfield.CUIZHANG.path）把山体切开：cave 段留出洞顶（石洞），其余是露天石峡。
-// 迎门一块"镜面白石"：平整的立面，供第 2 轮刻"曲径通幽"（engine.slots.plaque / registry.cuizhang.mirrorStone）。
+// 形体（第 3 轮重做，massifPlan）：第 2 轮的三四列直立石笋读成一片灰白尖耸的"石林"，改为整体浑厚、横向舒展的一座太湖石山——
+// 横卧的圆角大石块分层叠起（每层 1.9–2.8 m，层层向后收进，越高越短），"纵横拱立"取其"横"；只有一主峰（偏西，曲径西侧）、
+// 一次峰（东）、两端两座矮峰与洞顶上的一道石梁，主峰、次峰顶上一块外挑的头（"或如鬼怪，或如猛兽"）；山脚几处向南开口的洞穴，
+// 山前散卧几块横石。皱取横向（水平层纹与凹槽 + 团块起伏），透漏的孔道只在少数处。顶面、层间台面与凹处由石材着色混青苔绿
+// （modules/rockery.js 的 stoneCuizhang，moss 1.2，"上面苔藓成斑"）；层前缘推藤萝挂点（"藤萝掩映"）、层间台面推油松 / 灌丛挂点。
+// 曲径（heightfield.CUIZHANG.path）把山体切开：cave 段留出洞顶（石洞，第 3 轮延长到山脊之后），其余是露天石峡。
+// 迎门一块"镜面白石"：洞口正上方一块平整突出的石板（字面前方的乱石削平），题"曲径通幽"（engine.slots.plaque / registry.cuizhang.mirrorStone）。
 //
-// 同一套写法也用于叠山陡坎（heightfield.SCARPS，如凸碧南坎）的石壁：三列石笋盖住地形的土坎。
+// 陡坎（heightfield.SCARPS，如凸碧南坎）的石壁仍用第 2 轮的石笋写法（pillarPlan）：两列石笋盖住地形的土坎；
+// 第 3 轮加"穿坎石径"（layout.SCARPS[].path）：石壁在石径处劈开一道露天石峡，峡底随地面。
 //   rangeSpecs() → [翠嶂, 陡坎石壁…] 的规格
 //   buildRangeGeometry(spec, quality) → BufferGeometry（position / normal / aCavity），世界坐标
 //   rangeInfo(spec) → { vines, herbs, footprint, mirrorStone?, path?, cave? }（挂点与占地；与几何同一组参数，确定性）
@@ -21,7 +24,7 @@ import { meshRock, mulberry32, simplex, clamp, lerp, sstep, smin, smax } from '.
 import * as HF from '../world/heightfield.js';
 import * as L from '../world/layout.js';
 
-export const CUIZHANG_VERSION = 'cz6';   // 第 2 轮：加宽加高、第四列石笋、曲径石衬、洞顶洞壁起伏、体素加密
+export const CUIZHANG_VERSION = 'cz7';   // 第 3 轮：翠嶂改为分层横卧的整座太湖石山（massif）、镜面石重做、山芯压低、洞延长
 
 // ------------------------------------------------------------------ 图元
 function roundCone(x, y, z, ax, ay, az, bx, by, bz, ra, rb) {
@@ -42,29 +45,30 @@ function roundCone(x, y, z, ax, ay, az, bx, by, bz, ra, rb) {
 //   half：沿走向半长；rows：[{ v(u) 横向偏移（+ 为正面）, hk 高度系数, r0 底半径, step 间距 }]；
 //   crestH(u)：u 处的脊高（米，相对 baseY）；baseY(x,z)：石笋脚的参考高；skirts：[[行号, 高度系数, 半径]] 连续石基；
 //   beams：横搭石梁数；path / cave / mirror：曲径、山洞与镜面石（只有翠嶂有）。
+// 第 3 轮：翠嶂改用 massif 写法（见 massifPlan）——横卧的大石块分层叠起，层层向后收进；只有一主峰、一次峰、两端两座小峰，
+// 不再是一排排直立的石笋（第 2 轮读成"石林"）。陡坎石壁仍用石笋写法。
 function cuizhangSpec() {
   const CZ = HF.CUIZHANG, [cx, cz] = CZ.center, E = CZ.extent;
   const G = L.GROUND;
   return {
     name: 'cuizhang', seed: 0xc21a7, o: [cx, cz], t: [1, 0], n: [0, 1], half: E.hx, top: E.top,
-    // 第 2 轮：脊线更饱满（主峰偏西、次峰偏东，中间再起一峰，不留豁口），两端才收低
-    crestH: (lx) => {
-      const u = lx / E.hx;
-      const main = Math.exp(-(((u + 0.2) / 0.42) ** 2)), sub = 0.85 * Math.exp(-(((u - 0.52) / 0.3) ** 2)), mid = 0.8 * Math.exp(-(((u - 0.16) / 0.26) ** 2));
-      return E.top * (0.55 + 0.45 * Math.max(main, sub, mid)) * (1 - 0.4 * sstep(0.78, 1.05, Math.abs(u)));
+    massif: {
+      // 峰：u 沿走向（东 +），v 横向（南 +），H 峰高（地坪以上），w 峰的走向半宽（高斯）
+      // 主峰偏西（曲径西侧），次峰在东，两端各一座矮峰；峰与峰之间是横卧的石块叠成的山脊
+      peaks: [{ u: -9.5, v: -3.6, H: E.top, w: 5.6 }, { u: 14, v: -4.6, H: E.top * 0.86, w: 6.4 }, { u: 23.5, v: -2.4, H: 13.6, w: 3.6 }, { u: -21.5, v: -2.6, H: 12.8, w: 4.0 },
+        { u: 2.5, v: -2.4, H: 14.6, w: 3.8 }],   // 末项：曲径山洞上方的石梁（洞顶上的山脊，不留豁口）
+      ridgeH: 12.4,                     // 峰间山脊高（镜头 1 里正门屋脊以上要露出约 6 m 的石山，才挡得住园景）
+      depth0: 9.8,                      // 底层半进深（横向）
+      crestV: (u) => -2.9 + 1.4 * Math.sin(u * 0.11 + 0.7),
+      // 山脚的洞穴（向南开口的凹进与小洞；曲径山洞另算）：u、y（洞心离地高）、半径 [沿走向, 高, 进深]
+      caves: [{ u: -15.5, y: 1.3, r: [2.3, 1.5, 2.6] }, { u: 7.5, y: 1.2, r: [1.9, 1.35, 2.3] }, { u: 17.8, y: 1.6, r: [1.7, 1.4, 2.2] }, { u: -24, y: 1.0, r: [1.5, 1.1, 1.8] }],
+      // 山前横卧的散石（u、v、长、高、进深、偏航）
+      skirt: [[-19, 7.6, 4.2, 1.1, 1.9, 0.3], [-11.5, 8.3, 3.4, 0.9, 1.6, -0.25], [5.5, 7.8, 3.8, 1.0, 1.8, 0.2], [12.8, 7.2, 4.6, 1.3, 2.0, -0.12], [21, 6.4, 3.2, 0.95, 1.6, 0.35], [-26, 5.4, 2.8, 0.8, 1.4, -0.4]],
     },
     baseY: () => G,
-    rows: [
-      { v: (lx) => 5.0 + 1.2 * Math.sin(lx * 0.23 + 1.3), hk: [0.5, 0.85], r0: [1.0, 1.7], step: [2.0, 3.0], lean: [0.02, 0.16] },
-      { v: (lx) => -1.2 + 1.6 * Math.sin(lx * 0.17 + 0.6), hk: [0.75, 1.05], r0: [1.5, 2.4], step: [1.7, 2.5], lean: [-0.08, 0.08] },
-      { v: (lx) => -6.2 + 1.0 * Math.sin(lx * 0.19 + 2.1), hk: [0.6, 0.9], r0: [1.3, 2.1], step: [2.2, 3.2], lean: [-0.14, 0] },
-      // 第 2 轮：第四列（最后）矮石笋，把山体加厚，从门内看不透
-      { v: (lx) => -10.2 + 1.2 * Math.sin(lx * 0.15 + 0.4), hk: [0.42, 0.68], r0: [1.4, 2.2], step: [2.4, 3.6], lean: [-0.12, 0.02] },
-    ],
-    skirts: [[0, 0.4, 2.0], [1, 0.66, 2.9], [2, 0.5, 2.4], [1, 1.05, 2.0], [3, 0.36, 2.2], [2, 0.95, 1.8]],
-    beams: 22,
     vRange: [E.zn - 5, E.zs + 5], yRange: [G - 1.8, G + E.top + 4.5],
-    path: CZ.path, pathW: CZ.width, cave: CZ.cave, mirror: true, lining: true,
+    // 第 3 轮：不再用“石衬”（山芯压低后石衬在北口成了一片片薄板），曲径两侧就是叠石本身与切开的土坡
+    path: CZ.path, pathW: CZ.width, cave: CZ.cave, mirror: true, lining: false,
   };
 }
 /** 叠山陡坎（heightfield.SCARPS）的石壁：坎脚一列、坎面一列、坎顶一列，盖住地形的土坎 */
@@ -85,6 +89,8 @@ function scarpSpec(S, i) {
     skirts: [[0, 0.25, 1.4]],
     beams: 4,
     vRange: [-S.bend - 9, 5], yRange: [yF - 1.8, yF + S.H * 1.35 + 4],
+    // 第 3 轮：穿坎石径（layout.SCARPS[].path）——石壁在此劈开一道露天石峡（cave 为空段）
+    ...(S.path ? { path: S.path, pathW: 1.6, cave: [0, 0], floorGround: true } : {}),
   };
 }
 /** 本模块负责的全部叠石山规格（翠嶂 + 各陡坎石壁） */
@@ -94,12 +100,163 @@ export function rangeSpecs() {
 
 /** 山体参数（确定性）。所有坐标为世界坐标。 */
 function plan(spec) {
+  const out = spec.massif ? massifPlan(spec) : pillarPlan(spec);
+  if (!spec.path) return out;
+  const [ox, oz] = spec.o;
+  const G = spec.baseY(ox, oz);
+  const path = spec.path;
+  const lens = [0];
+  for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const total = lens[lens.length - 1];
+  const at = (s) => {
+    let i = 1;
+    while (i < path.length - 1 && lens[i] < s) i++;
+    const t = clamp((s - lens[i - 1]) / (lens[i] - lens[i - 1]), 0, 1);
+    return [lerp(path[i - 1][0], path[i][0], t), lerp(path[i - 1][1], path[i][1], t)];
+  };
+  const s0 = spec.cave[0] * total, s1 = spec.cave[1] * total;
+  Object.assign(out, { total, at, s0, s1 });
+  if (!spec.massif && s1 > s0) {
+    // 洞顶：沿 cave 段的路线上方一道石梁（之后被洞道掏空成拱）
+    const R = mulberry32(spec.seed ^ 0x51);
+    let prev = null;
+    for (let s = s0 - 0.8; s <= s1 + 0.8; s += 1.5) {
+      const [x, z] = at(s);
+      const p = [x, G + 3.7 + (R() * 0.6 - 0.2), z];
+      if (prev) out.prims.push(conePrim(prev, p, 2.1, 2.1));
+      prev = p;
+    }
+  }
+  // 镜面白石（第 3 轮重做）：洞口上方迎门的一块平整立石，石面朝南、比周围石面突出约 0.35 m。
+  // 几何上先把石面前方（字面范围外扩 0.3 m、前方 2.6 m）的乱石削平，再并入一块平整石板（不加皱），保证题字贴在一个平面上。
+  // 背后有一块衬石（out.prims）把石板与山体连成一体。
+  if (spec.mirror) {
+    const [ex, ez] = at(s0 + 3.6);               // 洞内 3.6 m 处的路线中心：镜面石在洞口正上方
+    const w = 3.2, h = 2.1, t = 1.3;
+    const zf = ez + 1.5;                          // 石面（南面）所在 z
+    const m = { x: ex + 0.3, y: G + 5.3, zf, w, h, t, z: zf - t / 2 };
+    out.mirror = m;
+    out.prims.push(boxPrim([m.x, m.y - 0.2, zf - t - 0.9], [w / 2 + 0.9, h / 2 + 0.9, 1.4], 0, 0.04, -0.03, 0.8));
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ 图元构造
+const conePrim = (a, b, ra, rb) => ({ k: 0, a, b, ra, rb, x0: Math.min(a[0], b[0]) - Math.max(ra, rb), x1: Math.max(a[0], b[0]) + Math.max(ra, rb) });
+/** 带旋转的圆角盒 / 椭球：c 中心；h 半尺寸 [沿 u, 高, 沿 v]；yaw 绕竖轴；pitch / roll 小倾角；rr 圆角半径（ell=true 时为椭球） */
+function frame(yaw, pitch, roll) {
+  const cu = Math.cos(yaw), su = Math.sin(yaw);
+  const u = [cu, 0, -su], v = [su, 0, cu];
+  let y = [u[0] * roll + v[0] * pitch, 1, u[2] * roll + v[2] * pitch];
+  const ly = Math.hypot(...y); y = y.map((c) => c / ly);
+  const du = u[0] * y[0] + u[1] * y[1] + u[2] * y[2];
+  let uu = [u[0] - y[0] * du, u[1] - y[1] * du, u[2] - y[2] * du];
+  const lu = Math.hypot(...uu); uu = uu.map((c) => c / lu);
+  const vv = [uu[1] * y[2] - uu[2] * y[1], uu[2] * y[0] - uu[0] * y[2], uu[0] * y[1] - uu[1] * y[0]];
+  return [...uu, ...y, ...vv];
+}
+function boxPrim(c, h, yaw, pitch, roll, rr, ell = false) {
+  const br = Math.hypot(h[0], h[1], h[2]);
+  return { k: ell ? 2 : 1, c, h, m: frame(yaw, pitch, roll), rr: Math.min(rr, h[0], h[1], h[2]), x0: c[0] - br, x1: c[0] + br };
+}
+function primSD(p, x, y, z) {
+  if (p.k === 0) return roundCone(x, y, z, p.a[0], p.a[1], p.a[2], p.b[0], p.b[1], p.b[2], p.ra, p.rb);
+  const dx = x - p.c[0], dy = y - p.c[1], dz = z - p.c[2], m = p.m;
+  const qx = dx * m[0] + dy * m[1] + dz * m[2], qy = dx * m[3] + dy * m[4] + dz * m[5], qz = dx * m[6] + dy * m[7] + dz * m[8];
+  if (p.k === 2) {
+    const ax = qx / p.h[0], ay = qy / p.h[1], az = qz / p.h[2];
+    const k0 = Math.hypot(ax, ay, az), k1 = Math.hypot(ax / p.h[0], ay / p.h[1], az / p.h[2]);
+    return k1 > 1e-6 ? (k0 * (k0 - 1)) / k1 : -Math.min(p.h[0], p.h[1], p.h[2]);
+  }
+  const r = p.rr;
+  const ex = Math.abs(qx) - (p.h[0] - r), ey = Math.abs(qy) - (p.h[1] - r), ez = Math.abs(qz) - (p.h[2] - r);
+  return Math.hypot(Math.max(ex, 0), Math.max(ey, 0), Math.max(ez, 0)) + Math.min(Math.max(ex, ey, ez), 0) - r;
+}
+
+/**
+ * 第 3 轮翠嶂：横卧的太湖石块分层叠成的一座浑厚山体（第十七回"纵横拱立"取"横"）。
+ * 每层 1.9–2.8 m 高，一层里沿走向排长 4–8.5 m 的圆角石块（前后 1–3 块），层层向后收进、越高越短；
+ * 山体轮廓 env(u) = 峰间山脊 与 各峰高斯 的较大者，只有主峰、次峰升到顶。主峰顶上一块外挑的"头"（"或如鬼怪，或如猛兽"）。
+ * 山脚另有洞穴（caves，SDF 里减去）与山前横卧的散石（skirt）。
+ */
+function massifPlan(spec) {
+  const M = spec.massif, [ox, oz] = spec.o;
+  const R = mulberry32(spec.seed);
+  const r = (a, b) => a + (b - a) * R();
+  const hx = spec.half, top = spec.top;
+  const G = spec.baseY(ox, oz);
+  const prims = [], blocks = [], tiers = [];
+  const peakW = (u) => { let best = 0, pk = null; for (const p of M.peaks) { const w = Math.exp(-(((u - p.u) / p.w) ** 2)); if (w > best) { best = w; pk = p; } } return [best, pk]; };
+  const env = (u) => {
+    const ridge = M.ridgeH * (0.86 + 0.14 * Math.sin(u * 0.37 + 1.0)) * (1 - 0.6 * sstep(0.62, 1.02, Math.abs(u) / hx));
+    let e = ridge;
+    for (const p of M.peaks) e = Math.max(e, p.H * Math.exp(-(((u - p.u) / p.w) ** 2)));
+    return e;
+  };
+  const vc = (u) => { const [w, pk] = peakW(u); return lerp(M.crestV(u), pk ? pk.v : 0, w); };
+  // 半进深：底层最宽，越高越窄（峰顶 1.4 m）
+  const halfDepth = (u, y) => lerp(M.depth0, 1.6, Math.pow(clamp(y / Math.max(env(u), 1), 0, 1), 1.15));
+  let yb = -0.7, ti = 0;
+  while (yb < top - 0.8) {
+    const th = r(1.9, 2.8);
+    const yc = yb + th / 2;
+    const tier = { i: ti, yb, yt: yb + th, front: [] };
+    let u = -hx + r(-0.5, 1.5);
+    while (u < hx) {
+      const len = r(4.0, 8.5) * (1 - 0.38 * clamp(yc / top, 0, 1));
+      const uc = u + len / 2;
+      const H = env(uc);
+      if (yc + th * 0.25 > H) { u += len * r(0.55, 0.8); continue; }
+      const hd = halfDepth(uc, yc);
+      const nA = hd > 5.2 ? 3 : hd > 2.6 ? 2 : 1;
+      const v0 = vc(uc) - hd;
+      for (let k = 0; k < nA; k++) {
+        const v = v0 + (k + 0.5) * (2 * hd / nA) + r(-0.6, 0.6);
+        const dep = (hd / nA) * r(0.85, 1.15);
+        const hy = (th / 2) * r(1.0, 1.22), hu = (len / 2) * r(0.85, 1.05);
+        // 顶层的块收短，避免峰顶长出一块平板
+        const hu2 = yc + th > H - 0.5 ? Math.min(hu, 0.45 * len) : hu;
+        const c = [ox + uc + r(-0.5, 0.5), G + yb + hy + r(-0.25, 0.2), oz + v];
+        const pr = boxPrim(c, [hu2, hy, dep], r(-0.28, 0.28), r(-0.07, 0.07), r(-0.08, 0.08), Math.min(hy, dep) * r(0.55, 0.85));
+        prims.push(pr);
+        const b = { c, h: [hu2, hy, dep], tier: ti, front: k === nA - 1, back: k === 0, top: c[1] + hy, u: uc, v };
+        blocks.push(b);
+        if (b.front) tier.front.push(b);
+      }
+      u += len * r(0.72, 0.92);
+    }
+    tiers.push(tier);
+    yb += th * r(0.8, 0.9);
+    ti++;
+  }
+  // 峰顶的"头"：主峰、次峰顶上外挑的团块
+  M.peaks.slice(0, 2).forEach((p, i) => {
+    const y = G + p.H - 1.2;
+    const ang = i === 0 ? 0.6 : 2.3, reach = r(1.4, 2.2);
+    prims.push(boxPrim([ox + p.u + Math.cos(ang) * reach, y + r(-0.3, 0.3), oz + p.v + Math.sin(ang) * reach * 0.8], [r(2.0, 2.6), r(1.2, 1.5), r(1.4, 1.8)], r(-0.4, 0.4), r(-0.15, 0.15), r(-0.2, 0.2), 0, true));
+    prims.push(boxPrim([ox + p.u, y - 1.4, oz + p.v], [r(1.6, 2.0), 1.8, r(1.4, 1.7)], r(-0.3, 0.3), 0, 0, 0, true));
+  });
+  // 山前横卧散石
+  for (const [u, v, L2, Hh, D2, yaw] of M.skirt) {
+    const c = [ox + u, G + Hh * 0.5 - 0.35, oz + v];
+    prims.push(boxPrim(c, [L2 / 2, Hh * 0.75, D2 / 2], yaw, r(-0.06, 0.06), r(-0.06, 0.06), Hh * 0.6));
+    blocks.push({ c, h: [L2 / 2, Hh * 0.75, D2 / 2], tier: 0, front: true, skirt: true, top: c[1] + Hh * 0.75, u, v });
+  }
+  // 洞穴：洞口在该处底层前缘
+  const caves = M.caves.map((cv) => {
+    const v = vc(cv.u) + halfDepth(cv.u, cv.y) - cv.r[2] * 0.55;
+    return { c: [ox + cv.u, G + cv.y, oz + v], r: cv.r };
+  });
+  return { prims, blocks, tiers, caves, env, vc, halfDepth, pillars: [], spec };
+}
+
+function pillarPlan(spec) {
   const [ox, oz] = spec.o, [tx, tz] = spec.t, [nx, nz] = spec.n;
   const W = (u, v) => [ox + tx * u + nx * v, oz + tz * u + nz * v];
   const R = mulberry32(spec.seed);
   const r = (a, b) => a + (b - a) * R();
   const prims = [];   // { a:[x,y,z], b:[x,y,z], ra, rb, x0, x1 }
-  const add = (a, b, ra, rb) => prims.push({ a, b, ra, rb, x0: Math.min(a[0], b[0]) - Math.max(ra, rb), x1: Math.max(a[0], b[0]) + Math.max(ra, rb) });
+  const add = (a, b, ra, rb) => prims.push(conePrim(a, b, ra, rb));
   const crestH = spec.crestH, E = { hx: spec.half, top: spec.top };
   const pillars = [];
   // 各列石笋：row 0 前、1 脊、2 后
@@ -158,35 +315,7 @@ function plan(spec) {
     const ya = a.G + a.H * r(0.5, 0.85), yb = best.G + best.H * r(0.5, 0.85);
     add([a.x, ya, a.z], [best.x, yb, best.z], r(0.6, 1.0), r(0.5, 0.9));
   }
-  const out = { prims, pillars, crestH, spec };
-  if (!spec.path) return out;
-  // 洞顶：沿 cave 段的路线上方一道石梁（之后被洞道掏空成拱）
-  const G = spec.baseY(ox, oz);
-  const path = spec.path;
-  const lens = [0];
-  for (let i = 1; i < path.length; i++) lens.push(lens[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
-  const total = lens[lens.length - 1];
-  const at = (s) => {
-    let i = 1;
-    while (i < path.length - 1 && lens[i] < s) i++;
-    const t = clamp((s - lens[i - 1]) / (lens[i] - lens[i - 1]), 0, 1);
-    return [lerp(path[i - 1][0], path[i][0], t), lerp(path[i - 1][1], path[i][1], t)];
-  };
-  const s0 = spec.cave[0] * total, s1 = spec.cave[1] * total;
-  let prev = null;
-  for (let s = s0 - 0.8; s <= s1 + 0.8; s += 1.5) {
-    const [x, z] = at(s);
-    const p = [x, G + 3.7 + r(-0.2, 0.4), z];
-    if (prev) add(prev, p, 2.1, 2.1);
-    prev = p;
-  }
-  // 镜面白石：洞口上方迎门的一块平整立石（第 2 轮刻"曲径通幽"）
-  if (spec.mirror) {
-    const [mx, mz] = at(s0 + 0.2);
-    out.mirror = { x: mx + 0.6, z: Math.max(mz, oz + 5.2) + 1.6, y: G + 4.6, w: 2.4, h: 1.7, t: 0.7 };
-  }
-  Object.assign(out, { total, at, s0, s1 });
-  return out;
+  return { prims, pillars, crestH, spec };
 }
 
 const _plans = new Map();
@@ -203,7 +332,8 @@ function specBox(spec, pad = 0) {
 // ------------------------------------------------------------------ SDF
 function makeSDF(spec) {
   const pl = P(spec);
-  const { prims, mirror } = pl;
+  const { prims, mirror, caves } = pl;
+  const massif = !!spec.massif;
   const box = specBox(spec, 6);
   // 主体图元按 x 分桶（2 m）
   const X0 = box[0] - 2, BW = 2, NB = Math.ceil((box[2] - box[0] + 4) / BW);
@@ -239,14 +369,28 @@ function makeSDF(spec) {
   };
   const sd = spec.seed & 0xffff;
   const s1x = simplex(7101 + sd), s2x = simplex(7102 + sd), s3x = simplex(7103 + sd), s4x = simplex(7104 + sd);
-  const K = 0.7;
+  const K = massif ? 1.0 : 0.7;
   const G = spec.baseY(spec.o[0], spec.o[1]);
   const yFloor = G + 0.06;
   return { ground, sdf: (x, y, z) => {
     const bi = clamp(Math.floor((x - X0) / BW), 0, NB - 1);
     let d = 1e9;
-    for (const p of bins[bi]) d = smin(d, roundCone(x, y, z, p.a[0], p.a[1], p.a[2], p.b[0], p.b[1], p.b[2], p.ra, p.rb), K);
-    if (d < 2.2) {
+    for (const p of bins[bi]) d = smin(d, primSD(p, x, y, z), K);
+    if (massif && d < 2.6) {
+      // 第 3 轮：太湖石的"皱"取横向——团块起伏 + 水平的层纹与凹槽（层层横卧），少量竖向溶沟；孔洞（透、漏）只在少数处
+      d += 0.5 * s1x.fbm3(x * 0.13, y * 0.13, z * 0.13, 3, 2.1, 0.5);
+      const st = s2x.noise3(x * 0.16, y * 0.55, z * 0.16);
+      d += 0.22 * (Math.abs(st) - 0.28);
+      d += 0.1 * (Math.abs(s1x.noise3(x * 0.7 + 4.0, y * 0.25, z * 0.7)) - 0.25);
+      d += 0.07 * s2x.noise3(x * 1.6, y * 1.4, z * 1.6);
+      const base = sstep(G + 1.6, G + 3.2, y);
+      if (base > 0 && d > -1.4) {
+        const f = 0.17;
+        const n1 = s3x.noise3(x * f, y * f * 0.7, z * f), n2 = s4x.noise3(x * f + 7.3, y * f * 0.7 + 9.1, z * f);
+        const tun = (Math.hypot(n1, n2) - 0.11 * base) / (f * 2.6);
+        d = smax(d, -tun, 0.35);
+      }
+    } else if (!massif && d < 2.2) {
       d += 0.4 * s1x.fbm3(x * 0.16, y * 0.09, z * 0.16, 3, 2.1, 0.5);
       // 崚嶒：竖向拉长的棱与沟（石面上的直立折痕，读成"白石崚嶒"而不是圆滚的团块）
       const gr = s2x.noise3(x * 0.62, y * 0.09, z * 0.62);
@@ -263,11 +407,14 @@ function makeSDF(spec) {
         d = smax(d, -tun, 0.25);
       }
     }
-    // 镜面白石：平整的南立面（不加皱，单独并入）
-    if (mirror) {
-      const qx = Math.abs(x - mirror.x) - mirror.w / 2, qy = Math.abs(y - mirror.y) - mirror.h / 2, qz = Math.abs(z - mirror.z) - mirror.t / 2;
-      const db = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - 0.12;
-      d = Math.min(d, db);
+    // 山脚洞穴（向南开口）
+    if (caves) for (const cv of caves) {
+      const ax = (x - cv.c[0]) / cv.r[0], ay = (y - cv.c[1]) / cv.r[1], az = (z - cv.c[2]) / cv.r[2];
+      const k0 = Math.hypot(ax, ay, az);
+      if (k0 > 2.2) continue;
+      const k1 = Math.hypot(ax / cv.r[0], ay / cv.r[1], az / cv.r[2]);
+      const de = (k0 * (k0 - 1)) / k1 + 0.25 * s3x.noise3(x * 0.8, y * 0.8, z * 0.8);
+      d = smax(d, -de, 0.5);
     }
     // 曲径：cave 段掏成拱顶洞道（洞高 2.5–3 m），其余段为向上略张开的露天石峡
     if (path) {
@@ -284,15 +431,29 @@ function makeSDF(spec) {
         const inCave = sp > s0 && sp < s1;
         let cut;
         // 第 2 轮：洞顶、洞壁起伏（团块 + 溶蚀窝），不再是平切的顶面与光滑的壁
-        const wob = 0.22 * s3x.noise3(x * 0.7 + 3.1, y * 0.55, z * 0.7) + 0.09 * s4x.noise3(x * 1.9, y * 1.9, z * 1.9);
+        const wob = (massif ? 0.5 * s1x.noise3(x * 0.32 + 1.7, y * 0.3, z * 0.32) : 0) + 0.22 * s3x.noise3(x * 0.7 + 3.1, y * 0.55, z * 0.7) + 0.09 * s4x.noise3(x * 1.9, y * 1.9, z * 1.9);
         if (inCave) {
           const hh = 2.6 + 0.45 * (1 - clamp(dp / (w2 + 0.4), 0, 1) ** 2) + 0.35 * s2x.noise3(x * 0.45 + 9.7, 0.3, z * 0.45);
           cut = smax(dp - (w2 + 0.4) - wob, y - (yFloor + hh) - wob * 0.8, 0.45);
         } else {
-          cut = dp - (w2 + 0.4 + 0.16 * Math.max(0, y - yFloor)) - wob;
+          cut = dp - (w2 + 0.4 + 0.16 * Math.max(0, y - (spec.floorGround ? ground(x, z) : yFloor))) - wob;
         }
-        cut = Math.max(cut, yFloor - 0.3 - y);
+        cut = Math.max(cut, (spec.floorGround ? ground(x, z) + 0.06 : yFloor) - 0.3 - y);
         d = smax(d, -cut, 0.3);
+      }
+    }
+    // 镜面白石（第 3 轮）：先削平石面前方的乱石，再并入一块平整石板（不加皱、不被曲径切到），石面就是题字的平面
+    if (mirror) {
+      const mx = Math.abs(x - mirror.x), my = Math.abs(y - mirror.y);
+      const cz = z - mirror.zf;
+      if (mx < mirror.w / 2 + 1.2 && my < mirror.h / 2 + 1.2 && cz > -mirror.t - 1.2 && cz < 3.8) {
+        const qx = mx - (mirror.w / 2 + 0.25), qy = my - (mirror.h / 2 + 0.25), qz = Math.abs(cz - 0.6) - 0.6;
+        const carve = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0);
+        d = smax(d, -carve, 0.15);
+        const r = 0.2;
+        const bx = mx - (mirror.w / 2 - r), by = my - (mirror.h / 2 - r), bz = Math.abs(cz + mirror.t / 2) - (mirror.t / 2 - r);
+        const slab = Math.hypot(Math.max(bx, 0), Math.max(by, 0), Math.max(bz, 0)) + Math.min(Math.max(bx, by, bz), 0) - r;
+        d = smin(d, slab, 0.12);
       }
     }
     // 埋入地面 0.6 m 以下的部分不要
@@ -314,9 +475,14 @@ export function buildRangeGeometry(spec, qualityName = 'high') {
 /** 烘焙名：版本 + 规格名 + 原点（导演移动锚点、陡坎改位后自动换名，不会读到旧位置的烘焙） */
 export const rangeBakeName = (spec, q) => `range-${CUIZHANG_VERSION}-${spec.name}-${spec.o.map((v) => Math.round(v)).join('_')}-${q === 'preview' ? 'p' : 'h'}`;
 
-/** 挂点与占地（与几何同一组参数） */
+/** 挂点与占地（与几何同一组参数）
+ *  { vines, herbs, trees, footprint, mirrorStone?, path?, cave? }
+ *  第 3 轮（massif）：vines 攀在各层前缘石块的南面（少数在北面），host 'rock'；trees 是层间台面上的小树 / 灌丛挂点
+ *  （specimen_tree，pos 的 y 已落在石面上，S.tree 同款字段 { pos, facing, size, tag, species, site:'cuizhang' }）；
+ *  herbs 是山脚蕨草。 */
 export function rangeInfo(spec) {
   const pl = P(spec);
+  if (spec.massif) return massifInfo(spec, pl);
   const { pillars, mirror } = pl;
   const [nx, nz] = spec.n;
   const vines = [], herbs = [], footprint = [];
@@ -330,8 +496,63 @@ export function rangeInfo(spec) {
     }
     if (p.ri === 0) herbs.push({ pos: [p.x + nx * (p.r0 + 1.0), p.G, p.z + nz * (p.r0 + 1.0)], size: 1.4, tag: 'herb', kind: 'fern' });
   }
-  const out = { vines, herbs, footprint };
-  if (mirror) out.mirrorStone = { pos: [mirror.x, mirror.y, mirror.z + mirror.t / 2 + 0.01], facing: 180, size: [mirror.w - 0.3, mirror.h - 0.3], text: '曲径通幽' };
+  const out = { vines, herbs, trees: [], footprint };
+  if (mirror) out.mirrorStone = mirrorSlot(mirror);
   if (spec.path) { out.path = spec.path; out.cave = spec.cave; }
   return out;
 }
+const mirrorSlot = (m) => ({ pos: [+m.x.toFixed(3), +m.y.toFixed(3), +(m.zf + 0.01).toFixed(3)], facing: 180, size: [+(m.w - 0.3).toFixed(2), +(m.h - 0.3).toFixed(2)], text: '曲径通幽' });
+
+function massifInfo(spec, pl) {
+  const { blocks, tiers, mirror } = pl;
+  const R = mulberry32(spec.seed ^ 0x7e1);
+  const r = (a, b) => a + (b - a) * R();
+  const vines = [], herbs = [], trees = [], footprint = [];
+  const pathD = (x, z) => (spec.path ? HF.distPolyline(x, z, spec.path).d : 1e9);
+  const nearMirror = (x, y, z) => mirror && Math.abs(x - mirror.x) < mirror.w / 2 + 1.0 && Math.abs(y - mirror.y) < mirror.h / 2 + 1.5 && Math.abs(z - mirror.zf) < 3;
+  for (const b of blocks) {
+    // 占地：底层（与山前散石）沿长边每 2 m 一个圆
+    if (b.tier === 0 || b.skirt) {
+      const n = Math.max(1, Math.round(b.h[0] / 1.2));
+      for (let k = 0; k < n; k++) {
+        const x = b.c[0] - b.h[0] + (2 * b.h[0] * (k + 0.5)) / n;
+        footprint.push({ x: +x.toFixed(2), z: +b.c[2].toFixed(2), r: +Math.max(0.8, b.h[2] * 0.85).toFixed(2) });
+      }
+    }
+    // 藤萝：每层前缘的石块南面（隔块取一），底层到中层；后排石块北面少量
+    const yMid = b.c[1];
+    if (b.front && !b.skirt && b.tier <= 4 && R() < 0.6) {
+      const x = b.c[0] + r(-0.4, 0.4) * b.h[0], z = b.c[2] + b.h[2] * 0.9, y = yMid + r(-0.2, 0.4);
+      if (pathD(x, z) > 2.2 && !nearMirror(x, y, z)) vines.push({ pos: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], facing: 180, size: [+(b.h[0] * 1.3).toFixed(2), +Math.min(b.h[1] * 2.6 + 1, 5.5).toFixed(2)], tag: 'vine', host: 'rock', site: 'cuizhang' });
+    } else if (b.back && b.tier <= 3 && R() < 0.3) {
+      const x = b.c[0], z = b.c[2] - b.h[2] * 0.9;
+      if (pathD(x, z) > 2.2) vines.push({ pos: [+x.toFixed(2), +yMid.toFixed(2), +z.toFixed(2)], facing: 0, size: [+(b.h[0] * 1.2).toFixed(2), +Math.min(b.h[1] * 2.4 + 1, 5).toFixed(2)], tag: 'vine', host: 'rock', site: 'cuizhang' });
+    }
+    // 山脚蕨草
+    if ((b.tier === 0 && b.front) || b.skirt) {
+      const x = b.c[0] + r(-0.6, 0.6) * b.h[0], z = b.c[2] + b.h[2] + r(0.4, 1.1);
+      if (pathD(x, z) > 1.8) herbs.push({ pos: [+x.toFixed(2), HF.heightAt(x, z), +z.toFixed(2)], size: 1.4, tag: 'herb', kind: R() < 0.7 ? 'fern' : 'fragrant', site: 'cuizhang' });
+    }
+  }
+  // 小树 / 灌丛：层间台面（本层前缘石块的顶面、上一层前缘之前）；油松、灌丛（"藤萝掩映"之外点几株）
+  for (let t = 1; t < tiers.length - 1; t++) {
+    const up = tiers[t + 1];
+    for (const b of tiers[t].front) {
+      if (R() > 0.32) continue;
+      const above = up.front.find((q) => Math.abs(q.c[0] - b.c[0]) < q.h[0] + 0.5);
+      const vFront = b.c[2] + b.h[2] * 0.75, vBack = above ? above.c[2] + above.h[2] + 0.3 : b.c[2];
+      if (vFront - vBack < 0.9) continue;
+      const x = b.c[0] + r(-0.5, 0.5) * b.h[0], z = (vFront + vBack) / 2;
+      if (pathD(x, z) < 2.5 || nearMirror(x, b.top, z)) continue;
+      const pine = t <= 3 && R() < 0.45;
+      trees.push({ pos: [+x.toFixed(2), +(b.top - 0.35).toFixed(2), +z.toFixed(2)], facing: 0, size: pine ? +r(3.5, 5.5).toFixed(2) : +r(1.3, 2.0).toFixed(2), tag: pine ? 'pine' : 'shrub', species: pine ? 'pine' : 'shrub', site: 'cuizhang', host: 'rock' });
+    }
+  }
+  const out = { vines, herbs, trees, footprint };
+  if (mirror) out.mirrorStone = mirrorSlot(mirror);
+  if (spec.path) { out.path = spec.path; out.cave = spec.cave; }
+  return out;
+}
+
+/** 调试 / 预览：叠石山的 SDF（node 下的剖面与轮廓检查用） */
+export function rangeSDF(spec) { return makeSDF(spec).sdf; }

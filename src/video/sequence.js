@@ -1,39 +1,24 @@
-// The 1-minute showcase: eleven segments, one per shot, each a slow cinematic camera move
-// that passes through the exact reference framing at the middle of the segment (u = 0.5).
-// Moves are in METRES / DEGREES relative to the shot camera (forward = toward the target):
-//   dolly: + forward      truck: + to the right      crane: + up
-//   pan / tilt: degrees (+ right / + up)            zoom: relative fov change (-0.05 = 5 % tighter)
-//   orbit: degrees around the target (vertical axis)
-//   focus: [from, to] metres for a depth-of-field pull (needs dof.aperture on the shot)
-// Segments overlap by XFADE seconds (cross-dissolves are done by ffmpeg in tools/render-video.mjs).
+// 成片编排（第 3 轮 director 改为大观园）：
+//   · 漫游段（tour）：src/video/route.js 的连续飞行路线——按第十七回"试才题对额"的游览顺序
+//     正门 → 翠嶂 → 沁芳亭桥 → 潇湘馆 → 稻香村 → 蘅芜苑 → 省亲别墅 → 收于鸟瞰，全程白天方案（暮春上午），约 2 分钟。
+//     段对象 { tour: true, dur, look, lookAerial }：look = 借用哪个镜头的观感（太阳、调色），lookAerial = 高空时渐变到的大气。
+//   · 镜头段（shot，沿用圆明园的结构，当前未编入）：每段一个定稿镜头 + 缓慢运镜，段中点 (u = 0.5) 正好是定稿构图。
+//     move 相对镜头机位，单位米 / 度（forward = 朝 target）：
+//       dolly: + 前推   truck: + 右移   crane: + 上升   pan / tilt: 度（+ 右 / + 上）   zoom: fov 相对变化
+//       orbit: 绕 target 的竖轴转角   focus: [from, to] 景深对焦拉动（镜头需带 dof.aperture）
+// 段与段之间交叉溶解 XFADE 秒（tools/render-video.mjs 用 ffmpeg 合成）。
+import { buildTour } from './route.js';
+
 export const FPS = 30;
 export const XFADE = 0.8;      // seconds of cross-dissolve between consecutive segments
 export const SHUTTER = 0.5;    // 180° shutter: motion blur over half the frame interval
 
-// perf r4（定稿）：按 COMPOSITION.md §6.2 导演的运镜建议编排，11 段合计 66 s − 10 × 0.8 s 交叉溶解 = 58 s。
-// 原则（导演）：每段中点为定稿构图；四十景图镜头"缓推 + 微降"或横移，不做大角度摇；西洋楼镜头幅度在几米以内；
-// 镜头 4 东岛贴右缘，横移只向左。段间交叉溶解 XFADE 秒（tools/render-video.mjs --transition fadeblack 可改为
-// 经黑场），片头淡入、片尾淡出。
-// 4K high spp16 实测约 4.4 s/帧（M4 Max，不含帧间休息），整片 1980 帧 ≈ 2.4 h（默认帧间休息 1.5 s 时 ≈ 3.3 h）。
-// perf r5 复测（第 4 段镜头 3、2 s 片段、其他代理同时占 GPU）：5.2 s/帧渲染 + 1.5 s 休息 = 6.7–6.9 s/帧
-// → 整片约 3.7 h（--rest 0 约 2.9 h）；PNG 帧 19.6 MB/帧 ≈ 39 GB；h265 CRF 18 母版约 15.8 MB/s ≈ 0.9 GB，1080p 版约 0.15 GB。
+export const TOUR = buildTour();
+
+// director r3：大观园漫游（单段）。镜头 7（省亲别墅）的观感：太阳 110° / 41°（同一个暮春上午），调色曲线斜率放宽；
+// 升到 40 m 以上时大气渐变到镜头 11（全园鸟瞰）的平原霾，园外京城屋顶海退成灰蓝。
 export const SEQUENCE = [
-  { shot: 11, dur: 8.0, time: 0, move: { dolly: 80, crane: -20, pan: -2 }, ease: 'inout' }, // 开场：东北高空缓推下降，三园同框
-  { shot: 1, dur: 6.0, time: 0, move: { dolly: 16, crane: -5 }, ease: 'linear' },            // 沿视线推向出入贤良门与正殿
-  { shot: 2, dur: 6.0, time: 0, move: { truck: 16, tilt: 0.5 }, ease: 'linear' },            // 前湖上空自左向右横移，远山浮现
-  { shot: 3, dur: 6.0, time: 0, move: { dolly: 10, crane: -3 }, ease: 'linear' },            // 向上下天光缓推微降，楼后土山视差
-  // director r6：定稿构图里东岛已贴右缘（x≈0.99）。原 orbit 5 + truck −6 在段尾把相机移向左（西），画面内容右移，东岛被右框切掉。
-  // 改为相机向右（东）环绕 + 横移：段尾横移把东岛往左带，正好抵消推近放大造成的外扩；段首则是后拉收缩抵消横移外扩。
-  // 横移量取 ≈ 0.5 × 推近量（距岛约 150 m、半画宽约 76 m 时两者在右缘处等效）。
-  { shot: 4, dur: 6.0, time: 0, move: { orbit: -4, truck: 4, dolly: 8 }, ease: 'linear' },   // 绕蓬岛小幅环绕推近（自西向东），东岛始终在画内
-  { shot: 5, dur: 6.0, time: 0, move: { dolly: 12, crane: -4 }, ease: 'linear' },            // 推向方壶水中三亭
-  { shot: 6, dur: 5.5, time: 0, move: { dolly: 5, crane: -1 }, ease: 'linear' },             // 隔南湖缓推谐奇趣
-  { shot: 7, dur: 5.0, time: 0, move: { crane: 3, tilt: -1 }, ease: 'linear' },              // 万花阵俯瞰缓升
-  { shot: 8, dur: 5.5, time: 0, move: { truck: -4, crane: 0.5 }, ease: 'linear' },           // 沿生肖池横移
-  // perf r5：xiyanglou r5 把镜头 10 机位抬高并贴到大水法石龛前（"不能再退"）。段首相对定稿机位后退 dolly/2，
-  // 所以推进幅度 3 → 1.6 m（段首约回到 r3 机位处），另加 crane −1.5 让平台在推进中略微展开
-  { shot: 10, dur: 5.0, time: 0, move: { dolly: 1.6, crane: -1.5 }, ease: 'linear' },        // 远瀛观缓推微降
-  { shot: 9, dur: 7.0, time: 0, move: { dolly: -6, tilt: 1 }, ease: 'out' },                 // 大水法后拉收尾
+  { tour: true, name: '大观园试才题对额', dur: TOUR.duration, time: 0, look: 7, lookAerial: 11 },
 ];
 
 export function totalDuration() {

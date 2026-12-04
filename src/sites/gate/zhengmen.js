@@ -5,12 +5,13 @@
 //  · 五开间卷棚歇山（泥鳅脊 = 卷棚的罗锅脊），灰筒瓦，素彩（painting 'plain'）。
 //  · 门在中柱缝上（门殿式：前后各半进深的廊）；明间实榻大门，两次间槅扇门，两梢间"水磨群墙"上开槛窗；
 //    每间棂心花样不同（"细雕新鲜花样"）。
+//  · r3：中柱缝门窗棂心改本色木（joineryColors lattice 'wood'），镜头 1 不再见朱红边框。
 //  · "并无朱粉涂饰"：arch-cn 的木作默认朱红漆，这里把材质键 red → wood（本色木），redwall → brick（水磨砖）。
 //  · 白石台基 + 前后宽踏跺（明间加两次间宽）；台基陡板与每级踏跺立面用汉白玉浮雕带（marble.js aux.w = 7.x：
 //    7.1 卷草 = 西番草，7.0 卷草/回纹镶板），只改法线不加几何。
 import * as THREE from 'three';
 import * as ARCH from '../../arch-cn/index.js';
-import { fillBay } from '../../arch-cn/hall.js';
+import { fillBay, joineryColors } from '../../arch-cn/hall.js';
 import { RNG } from '../../core/rng.js';
 import { atlasRect } from '../../materials/painted.js';
 
@@ -46,6 +47,8 @@ export function buildZhengmen(o = {}) {
   const xs = [-W / 2]; for (const b of bayList) xs.push(xs[xs.length - 1] + b);
   // ---- 中柱缝上的门窗：梢间 槛窗（水磨群墙）| 次间 槅扇 | 明间 实榻大门；每间棂心花样各异
   const fk = new ARCH.Kit('正门-门窗');
+  // r3 sites："并无朱粉涂饰"——fillBay 自建的 Kit 不经 buildHall，需手动设本色木棂心（painted:lf-wood-paper）与本色槛框
+  joineryColors(fk, { lattice: 'wood', woodColor: 'wood' }, 'plain');
   const kinds = ['windows', 'doors', 'gate', 'doors', 'windows'];
   const pats = [1, 3, 0, 2, 0];
   const frng = new RNG(seed + ':fill');

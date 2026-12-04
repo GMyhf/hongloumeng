@@ -28,14 +28,15 @@ const PX = {
 };
 /** 花木（bloomAtlas） */
 const BLOOM_SP = new Set(['apricot', 'plum', 'crabapple', 'pear', 'osmanthus', 'magnolia', 'banana']);
+/** 第 3 轮：雪景里叶落尽的树种（叶团、叶卡由材质冬态镂空，不再投整冠影子；见 materials/foliage.js FOL_SEASON） */
+const BARE_IN_SNOW = new Set(['willow', 'huai', 'elm', 'ginkgo', 'wutong', 'peach', 'shrub', 'thicket', 'apricot', 'crabapple', 'pear', 'magnolia', 'banana']);
 export const SPECIES_LIST = Object.keys(PX);
 
 export function buildLibrary(sys, engine) {
   const t0 = performance.now();
   const hi = engine.quality.detail >= 1;
   const con = coniferAtlas(), leaf = leafAtlas(), wil = willowAtlas(), bloom = bloomAtlas();
-  // 雪景开关（第 3 轮雪景方案）：registry.plumBloom 或 URL ?plumBloom=1 → 梅画成满枝红梅、无叶
-  const plumBloom = !!(engine.registry?.plumBloom || engine.params?.get?.('plumBloom'));
+  // 第 3 轮：梅不再按构建期开关二选一，暮春新叶与雪景红梅两套变体都建（同一批实例，VegSystem 按镜头方案切换，见 instances.js）
   const lib = Object.fromEntries(SPECIES_LIST.map((k) => [k, []]));
   const counts = hi
     ? { pine: 6, baipi: 3, bai: 6, willow: 5, huai: 4, elm: 3, ginkgo: 2, wutong: 2, peach: 3, bamboo: 3, shrub: 5, thicket: 3, apricot: 4, plum: 3, crabapple: 3, pear: 3, osmanthus: 2, magnolia: 2, banana: 4 }
@@ -47,7 +48,7 @@ export function buildLibrary(sys, engine) {
     willow: stripRect(WILLOW.patch, 0.1), huai: cellRect(LEAF.huaiPatch, GRID, 0.1), elm: cellRect(LEAF.huaiPatch, GRID, 0.1),
     ginkgo: cellRect(LEAF.ginkgoPatch, GRID, 0.1), wutong: cellRect(LEAF.wutongPatch, GRID, 0.1), peach: cellRect(LEAF.peachPatch, GRID, 0.1),
     bamboo: cellRect(LEAF.bambooPatch, GRID, 0.1), shrub: cellRect(LEAF.shrubPatch, GRID, 0.1), thicket: cellRect(LEAF.shrubPatch, GRID, 0.1),
-    apricot: cellRect(BLOOM.apricotPatch, GRID, 0.1), plum: plumBloom ? BLOOM_RECT.plumRed : BLOOM_RECT.leafNew,  // 第 2 轮：红梅密实面（格 13 下半）
+    apricot: cellRect(BLOOM.apricotPatch, GRID, 0.1), plum: BLOOM_RECT.leafNew, plumRed: BLOOM_RECT.plumRed,  // 红梅密实面（格 13 下半）
     crabapple: cellRect(BLOOM.crabapplePatch, GRID, 0.1), pear: cellRect(BLOOM.pearPatch, GRID, 0.1), osmanthus: cellRect(BLOOM.osmanthusPatch, GRID, 0.1),
     magnolia: BLOOM_RECT.leafNew, banana: cellRect(BLOOM.bananaPatch, GRID, 0.1),
   };
@@ -65,16 +66,25 @@ export function buildLibrary(sys, engine) {
       else if (sp === 'willow') t = buildWillow(500 + i * 23);
       else if (sp === 'bamboo') t = buildBamboo(700 + i * 29);
       else if (sp === 'banana') t = buildBanana(900 + i * 13);
-      else if (sp === 'plum' && plumBloom) t = buildTree(sp, 200 + i * 31, { spec: { leafCells: BLOOM.plumRed, patchRect: BLOOM_RECT.plumRed, inner: 0.25 } });
       else t = buildTree(sp, 200 + i * 31);
       t.lods[4] = { bb: billboardQuad(t.H, t.R * (bbW[sp] ?? 0.95), bbRect[sp]), tris: 2 };
       tris0[sp] = Math.max(tris0[sp] || 0, t.lods[0].tris);
-      lib[sp].push(sys.addVariant({
+      const def = {
         name: `${sp}${style ? '-' + style : ''}-${i}`, kind: sp, style, lods: t.lods, H: t.H, R: t.R, px: PX[sp],
         cullPx: sp === 'shrub' ? 1.2 : 0.8,
         shadowLod: sp === 'shrub' || sp === 'thicket' || sp === 'peach' || sp === 'banana' ? 1 : 2,
-        materials,
-      }));
+        materials, bareInSnow: BARE_IN_SNOW.has(sp),
+      };
+      if (sp === 'plum') {
+        // 第 3 轮：雪景孪生——同一骨架（同种子），叶卡换成红梅枝（格 7：无叶、满枝胭脂红花），密实面换红梅（第四十九回"如胭脂一般"）
+        const tb = buildTree(sp, 200 + i * 31, { spec: { leafCells: BLOOM.plumRed, patchRect: BLOOM_RECT.plumRed, inner: 0.25 } });
+        tb.lods[4] = { bb: billboardQuad(tb.H, tb.R * 0.95, bbRect.plumRed), tris: 2 };
+        def.season = 'nosnow';
+        const fr = foliageMaterials('plumRed', atlas);
+        const mr = { ...materials, blob: fr.blob, card: fr.card, bb: billboardMaterial('plumRed', atlas) };
+        def.twin = sys.addVariant({ ...def, name: `plumRed-${i}`, kind: 'plum', lods: tb.lods, H: tb.H, R: tb.R, materials: mr, season: 'snow', twin: null, bareInSnow: false });
+      }
+      lib[sp].push(sys.addVariant(def));
     }
   }
   const ms = Math.round(performance.now() - t0);

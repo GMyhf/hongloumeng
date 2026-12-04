@@ -25,7 +25,9 @@ src/materials/foliage.js         foliageMaterials(species, atlas)、barkMaterial
 输出：engine.registry.vegetation = VegSystem（variants[].inst = 已放置实例）
 调试 URL 参数：vegLod=n（强制 LOD，4 = billboard）、vegDensity=x、vegTris=n、vegNoShadow=1、vegNoCards=1、vegNoAtmo=1、vegFar=k（园外树带半径倍数）
 
-雪景开关：engine.registry.plumBloom = true（或 URL ?plumBloom=1），在 vegetation 构建前设置 → 梅（plum）画成满枝红梅、无叶。
+季相（第 3 轮起；旧的 registry.plumBloom / ?plumBloom=1 已删除）：两版都建好，engine.onShot 按 world/looks.js 的 schemeOf(shot.id) 切换，可逆：
+  'snow' → 梅换成满枝红梅、无叶的孪生变体（plumRed-i）；落叶树（foliage.js DECID）只剩灰褐枝梢（叶片按噪声丢弃），不投叶影；
+  'moon' → 花木（PETAL）去花，花瓣色换成叶色；其余暮春。开发参数 ?vegSeason=snow|moon|day 强制。
 镜头保护（第 1 轮）：除低机位视线走廊外，机位 < 150 m 的俯视镜头前景（0.6 × 视距内）中间约 45% 画幅不种随机树；挂点树不受影响。
 
 第 2 轮（flora）追加，签名不变：
@@ -35,3 +37,10 @@ src/materials/foliage.js         foliageMaterials(species, atlas)、barkMaterial
   atlas.js：BLOOM_RECT = { leafNew, plumRed }（格 13 上半新叶 / 下半红梅密实面）；halfRect(cell, half)。
             海棠花量减少（枝梢花也按花量取舍），杏花偏粉红。
   scatter.js：registry.frameTrees 的树种先按 ALIAS / ALIAS_FALLBACK 解析（'杏'、'haitang' 等别名可用）；蘅芜苑台地内不种灌木。
+
+第 3 轮（flora）追加，签名不变：
+  instances.js：VegSystem.season（'day' | 'snow' | 'moon'，由 modules/vegetation.js 的 onShot 设置）；
+            variant 可选字段 season（'snow' 只在雪景画、'nosnow' 雪景不画）、twin（孪生变体，随 add 一起放实例）、bareInSnow（雪景不投叶影）。
+  materials/foliage.js：export FOL_SEASON = { uSeason }（0 暮春 / 1 雪 / 2 月夜）；树种字段 decid、petal；新树种 plumRed（红梅）。
+  scatter.js：园外第 4 节（京城）以 terrain/city-plan.js 的 insideWall 为界：城墙、护城河上不种；城外只沿地形着色器画的田块防护林带（同一公式 fieldEdge）稀疏种一行。
+            镜头 2 沁芳桥东南岸两株桃（石组间，force）；栊翠庵墙内东南角不随机配景（director r3）。

@@ -8,7 +8,8 @@
 import * as ARCH from '../../arch-cn/index.js';
 import { siteOf, bays, spanOf } from '../common.js';
 import { heightAt, waterSDF } from '../../world/heightfield.js';
-import { terrace, stair, bambooRail } from './util.js';
+import { terrace, stair, bambooRail, lanternPole } from './util.js';
+import * as L from '../../world/layout.js';
 
 export function buildAojing(engine, out, X, reg) {
   const J = siteOf(engine, 'aojing', out);
@@ -31,7 +32,10 @@ export function buildAojing(engine, out, X, reg) {
   for (let lz = zB; lz <= zF; lz += 0.5) for (let lx = -hwP; lx <= hwP; lx += 0.75) { const [x, z] = J.w(lx, lz); if (waterSDF(x, z) > 0) land.push(heightAt(x, z)); }
   land.sort((a, b) => a - b);
   const q70 = land.length ? land[Math.floor(land.length * 0.7)] : 1.2;
-  const top0 = Math.min(2.6, Math.max(1.45, q70 + 0.15));
+  // 第 3 轮（sites）：terrain-water 在凹晶加了低平台（layout.PLATEAUS 名含"凹晶"，顶面约 1.5 m）时，馆台直接落在平台上，
+  // 台面 = 平台 + 0.12，不再是 2.2 m 高的实心台基——水馆贴水（"因洼而近水"）；没有平台时退回原做法
+  const PLA = (L.PLATEAUS || []).find((p) => p.name && p.name.includes('凹晶'));
+  const top0 = PLA ? Math.min(2.0, Math.max(1.3, PLA.top + 0.12)) : Math.min(2.6, Math.max(1.45, q70 + 0.15));
   terrace(J, P0, top0, { tag: 'aojing-terrace', pave: 'paving', paveMargin: 0.45, blocks: X });
   J.hall(0, hz, 'S', {
     n: 3, bw, depth, columnHeight: 3.0, roof: 'juanpeng_xieshan', tiles: 'grey', painting: 'suzhi', columnColor: 'green', lattice: 'green', porch: 1.1,
@@ -81,6 +85,24 @@ export function buildAojing(engine, out, X, reg) {
     out.groups.push(g);
     engine.footprints.addPath(pathPts, 1.0, 'longcui-path');
   }
+  // 第 3 轮（sites）：月夜灯位——馆台前沿两角各一根挑灯竹竿（灯挑向池面），沿池竹栏内侧每隔约 7 m 一根（灯挑向水），
+  // 加上凹晶溪馆前檐两角的羊角灯（arch-cn 檐下灯位），镜头 13 的池岸才有几点暖光
+  for (const sx of [-1, 1]) {
+    const [x, z] = J.w(sx * (hwP - 0.55), zF - 0.55);
+    lanternPole(X, engine, [x, top0, z], J.head('S'), { tag: '凹晶溪馆挑灯', site: 'aojing', height: 2.5 });
+  }
+  let poles = 2;
+  for (let i = 1; i < west.length - 1; i += 4) {
+    const p = west[i], q = west[i + 1];
+    const [x, z] = J.w(p[3], p[4] - 0.35);
+    // 竹栏外法线（指向水）：栏线切向的左/右里朝 +lz（局部朝池）的一侧
+    const tx = q[0] - p[0], tz = q[2] - p[2];
+    let nx = -tz, nz = tx;
+    const [fx, fz] = J.w(p[3], p[4] + 1);
+    if (nx * (fx - p[0]) + nz * (fz - p[2]) < 0) { nx = -nx; nz = -nz; }
+    lanternPole(X, engine, [x, heightAt(x, z), z], (Math.atan2(nx, -nz) * 180) / Math.PI, { tag: '凹晶池岸挑灯', site: 'aojing' });
+    poles++;
+  }
   // 花木：馆东梧桐一株（ref10 馆右一株大梧桐）、馆西竹丛、山坡松、近水柳
   const trees = [[hwP + 2.0, zB + 1.2, 'wutong', 11.5], [-hwP - 2.5, zB - 0.5, 'bamboo', 7], [-hwP - 4.2, zB + 2.4, 'bamboo', 6.5], [-hwP - 1.5, zB - 3, 'bamboo', 7],
     [3, zB - 4.5, 'pine', 10], [hwP + 3, zB - 2.5, 'bai', 9]];
@@ -94,7 +116,7 @@ export function buildAojing(engine, out, X, reg) {
   reg.aojing = {
     hall: [...w(0, hz)], floor: top0 + 0.22, terraceTop: top0, platformTop: top0, piers: 0, platform: [w(-hwP, zCol), w(hwP, zF)],
     // 蹬道终点（世界 [x, z]）：馆台东侧后段（台前已临水）
-    trailEnd: w(hwP + 0.9, zB + 1.4), trailEndY: top0,
+    trailEnd: w(hwP + 0.9, zB + 1.4), trailEndY: top0, lanternPoles: poles, onPlateau: !!PLA,
     // 沿池小径西端（世界 [x, z]，供 terrain-water / ouxiang 接通藕香榭方向的路）
     shorePathWest: pathPts ? pathPts[pathPts.length - 1] : null, bambooRailM: Math.round(railLen),
   };

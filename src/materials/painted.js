@@ -759,9 +759,9 @@ export function leafMaterial(frame = 'red', gauze = 'paper') {
     const m = proceduralMaterial({
       name: 'painted-leaf',
       params: { color: 0xffffff, map, roughness: 1, metalness: 1, roughnessMap: mask, metalnessMap: mask },
-      uniforms: { uNoise3D: { value: noiseTexture() }, uBump: { value: 0.004 }, uLfMap: { value: M }, uLfMetal: { value: wood ? 0 : 1 } },
-      head: HEAD + '\nuniform mat3 uLfMap;\nuniform float uLfMetal;',
-      color: LEAF_COLOR + COLOR, normal: NORMAL,
+      uniforms: { uNoise3D: { value: noiseTexture() }, uBump: { value: 0.004 }, uLfMap: { value: M }, uLfMetal: { value: wood ? 0 : 1 }, ...winGlowUniforms(gc) },
+      head: HEAD + '\nuniform mat3 uLfMap;\nuniform float uLfMetal;' + WIN_GLOW_HEAD,
+      color: LEAF_COLOR + COLOR, normal: NORMAL, emissive: WIN_GLOW_EMISSIVE,
       metalness: 'metalnessFactor *= uLfMetal;',
       roughness: wood ? 'roughnessFactor = max(roughnessFactor, 0.62);' : '',
     });
@@ -779,9 +779,57 @@ export function paintedMaterial(o = {}) {
     const m = proceduralMaterial({
       name: 'painted',
       params: { color: 0xffffff, map, roughness: 1, metalness: 1, roughnessMap: mask, metalnessMap: mask, side: o.side ?? THREE.FrontSide },
-      uniforms: { uNoise3D: { value: noiseTexture() }, uBump: { value: 0.004 } },
-      head: HEAD, color: COLOR, normal: NORMAL,
+      uniforms: { uNoise3D: { value: noiseTexture() }, uBump: { value: 0.004 }, ...winGlowUniforms(null) },
+      head: HEAD + WIN_GLOW_HEAD, color: COLOR, normal: NORMAL, emissive: WIN_GLOW_EMISSIVE,
     });
     return m;
   });
 }
+
+// ------------------------------------------------------------------ 大观园第 3 轮（night 追加）：夜景窗纸发光
+// 第七十六回中秋夜，凹晶馆"笛韵悠扬……馆内灯光"：槅扇棂心的窗纸由室内灯火从背后照亮。只认图集里槅扇棂心的窗纸区
+// （leaf.0..7 的棂心矩形 × 掩码浮雕高度低处 = 纸，棂条高处不亮 → 透过花格读得出格子；远处 mip 平均后为按纸面占比的均匀暖光）。
+// 白天 uWinGlow = 0：与第 2 轮逐像素一致。由 src/core/night.js 按镜头方案（schemeOf === 'moon'）点亮、按世界坐标圈选建筑。
+/** 共享的夜景窗光 uniform（所有彩画 / 槅扇材质引用同一组对象） */
+export const WIN_GLOW = {
+  uWinGlow: { value: 0 },                                         // 总强度（线性辐亮度倍数），0 = 关
+  uWinGlowCol: { value: new THREE.Vector3(1.0, 0.62, 0.28) },     // 暖黄灯火透纸
+  uWinSites: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },   // (x, z, 半径, 强度) 世界坐标圈选
+  uWinSiteN: { value: 0 },
+};
+function winGlowUniforms(gauze) {
+  // 纱色变体（霞影纱、碧纱…）透出的灯色按纱色相对窗纸的比例染色（亮度归一）
+  const p = LEAF_GAUZES.paper, g = gauze || p;
+  const t = [g[0] / p[0], g[1] / p[1], g[2] / p[2]];
+  const l = (t[0] + t[1] + t[2]) / 3 || 1;
+  return { ...WIN_GLOW, uWinTint: { value: new THREE.Vector3(t[0] / l, t[1] / l, t[2] / l) } };
+}
+const WIN_GLOW_HEAD = /* glsl */ `
+uniform float uWinGlow; uniform vec3 uWinGlowCol; uniform vec4 uWinSites[8]; uniform int uWinSiteN; uniform vec3 uWinTint;`;
+const WIN_GLOW_EMISSIVE = /* glsl */ `
+#ifdef USE_MAP
+  if (uWinGlow > 0.0) {
+    vec2 px = vec2(vMapUv.x, 1.0 - vMapUv.y) * ${S.toFixed(1)};
+    if (px.x > ${LEAF_X.toFixed(1)} && px.y > ${LEAF_Y.toFixed(1)}) {
+      float lx = mod(px.x - ${LEAF_X.toFixed(1)}, ${LEAF_W.toFixed(1)}), ly = px.y - ${LEAF_Y.toFixed(1)};
+      float b = ${(LEAF_W * 0.09).toFixed(2)}, lh = ${(LEAF_H * 0.58).toFixed(2)};
+      if (lx > b && lx < ${LEAF_W.toFixed(1)} - b && ly > b && ly < b + lh) {
+        float site = 0.0;
+        for (int i = 0; i < 8; i++) {
+          if (i >= uWinSiteN) break;
+          vec4 s = uWinSites[i];
+          site = max(site, s.w * (1.0 - smoothstep(s.z * 0.7, s.z, length(cgP.xz - s.xy))));
+        }
+        if (site > 0.0) {
+          float hgt = texture2D(roughnessMap, vRoughnessMapUv).r;
+          float paper = 1.0 - smoothstep(0.14, 0.5, hgt);
+          // 灯在室内桌上：纸面中下部最亮、上沿渐暗；扇与扇之间略有明暗（按世界坐标哈希）
+          float v = (ly - b) / lh;
+          float fall = mix(1.0, 0.6, smoothstep(0.35, 1.0, 1.0 - v)) * (0.85 + 0.3 * fract(sin(dot(floor(cgP.xz * 1.2), vec2(12.9898, 78.233))) * 43758.5453));
+          totalEmissiveRadiance += uWinGlowCol * uWinTint * (uWinGlow * site * paper * fall);
+        }
+      }
+    }
+  }
+#endif
+`;

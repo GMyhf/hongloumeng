@@ -2,3 +2,4 @@ arch-cn v5 (round 5): pillow-carved wen/chuishou/taoshou, bawangquan corner beam
 arch-cn v6 (round 6): xianren reshaped, beast SDF smooth+project (coarser cells), wen tail segments + fin lobes + deep conformed relief, test set=6
 arch-cn v6b (round 6 redo): vermilion/redwall/green-glaze recolour + per-tile glaze jitter + footprint-faded tile bump, gold key richer, far railing panel darker, hip-ridge front section + rounded nose (sweep o.floor), dougong gold/yun edge lines, atlas anisotropy 16, test set=7
 arch-cn v2-dgy (大观园第 2 轮): lattice wood/black + gauze + woodColor, bayList/even bays, per-bay doors, wallStyle, pavilion entrances, tower seatsSkip, gate menlou
+arch-cn v3-dgy (大观园第 3 轮 sites): platform material tiger/mud, tower balconyGap, corridor lantern slots, menlou ridge tails

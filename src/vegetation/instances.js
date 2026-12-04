@@ -23,6 +23,9 @@ export class VegSystem {
     this.lastCam = null;
     this.stats = { instances: 0 };
     this.detail = engine.quality.detail ?? 1;
+    // 第 3 轮 flora：季相（'day' | 'snow' | 'moon'，onShot 按 schemeOf 设置）。变体可带 season：'snow' 只在雪景画，
+    // 'nosnow' 雪景不画（红梅：暮春新叶 / 雪景满枝红花两套变体，同一批实例）；bareInSnow 的变体（落叶树）雪景不投叶影
+    this.season = 'day';
   }
 
   /**
@@ -41,6 +44,7 @@ export class VegSystem {
    *   up [x,y,z] (world-space growth direction; default +Y) or tilt [ax, az] (world rotations about X then Z, rad)
    */
   add(v, x, y, z, yaw, scale, opts = {}) {
+    if (v.twin) this.add(v.twin, x, y, z, yaw, scale, opts);   // 第 3 轮：季相孪生变体（同位置、同朝向、同尺度）
     v.inst.push({ x, y, z, yaw, s: scale, w: opts.width || 1, up: opts.up || (opts.tilt ? [-Math.sin(opts.tilt[1]) * Math.cos(opts.tilt[0]), Math.cos(opts.tilt[1]) * Math.cos(opts.tilt[0]), Math.cos(opts.tilt[1]) * Math.sin(opts.tilt[0])] : null), tint: opts.tint || [1, 1, 1], h: v.H * scale });
   }
 
@@ -109,6 +113,7 @@ export class VegSystem {
       const cast = L.l <= (v.shadowLod ?? 3) && !(part === 'card' && L.l > 0) && !P?.get?.('vegNoShadow');
       mesh.castShadow = cast; mesh.receiveShadow = true;
       mesh.userData.castShadow = cast; mesh.userData.receiveShadow = true;
+      mesh.userData.vgCast = cast; mesh.userData.vgPart = part;
       mesh.customDepthMaterial = windDepthMaterial(part === 'card' || part === 'bb');
       this.group.add(mesh);
       parts.push(mesh);
@@ -178,11 +183,16 @@ export class VegSystem {
     // preview switches LODs earlier; ultra (video) later, so transitions happen far from the camera
     const qn = this.engine.quality.name;
     const lodK = (qn === 'ultra' ? 1.35 : this.detail >= 1 ? 1 : 0.7) * kScale;
+    const snow = this.season === 'snow';
     for (const v of this.variants) {
       if (!v.inst.length) continue;
-      const n = v.inst.length;
+      // 季相：本方案不画的孪生变体只清空各页（计数 0 → 不可见）
+      const off = (v.season === 'snow' && !snow) || (v.season === 'nosnow' && snow);
+      const n = off ? 0 : v.inst.length;
       const counts = v.lodMeshes.map(() => 0);
       const px = v.px;
+      // 雪景里落叶树的叶团 / 叶卡大半镂空（materials/foliage.js 冬态），不再投整冠的影子；只留枝干的影
+      const bare = snow && v.bareInSnow;
       for (let i = 0; i < n; i++) {
         const x = v.ctr[i * 4], y = v.ctr[i * 4 + 1], z = v.ctr[i * 4 + 2], h = v.ctr[i * 4 + 3];
         const r = h * 0.5 + 1.5;
@@ -230,7 +240,11 @@ export class VegSystem {
           const c = clamp(counts[l] - pi * L.page, 0, L.page);
           // perf r2（确定性）：实例换了就让 three 重算实例包围球（它只在 null 时算一次并永久缓存，
           // 不透明队列按包围球中心排序，过期的中心使绘制顺序随之前渲过的镜头变化）
-          for (const m of pg.parts) { m.count = c; m.visible = c > 0; m.boundingSphere = null; m.boundingBox = null; }
+          for (const m of pg.parts) {
+            m.count = c; m.visible = c > 0; m.boundingSphere = null; m.boundingBox = null;
+            const cast = m.userData.vgCast && !(bare && m.userData.vgPart !== 'bark');
+            m.castShadow = cast; m.userData.castShadow = cast;
+          }
           pg.im.clearUpdateRanges(); pg.ic.clearUpdateRanges();
           if (c) {
             pg.im.addUpdateRange(0, c * 16); pg.ic.addUpdateRange(0, c * 3);

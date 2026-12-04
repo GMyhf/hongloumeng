@@ -12,7 +12,6 @@ import { box } from '../../arch-cn/geom.js';
 import { bambooFence, culm } from './bamboo.js';
 import { cmb } from './custom.js';
 import { herb } from './ziling.js';
-import { earthPlatform } from '../daoxiang/farm.js';
 
 /** 局部 lx 处沿 +z 到水的距离 */
 function waterAhead(S, lx, z0 = -10, maxL = 60) {
@@ -68,21 +67,21 @@ export function buildLuxue(engine, out, C) {
     const g = S.hall(u.lx, zc, rel, {
       n: u.n, bw: u.bw, depth: u.depth, columnHeight: 2.7, roof: 'xuanshan', tiles: 'thatch', painting: 'plain', columnColor: 'wood', porch: 0,
       lattice: 'wood', woodColor: 'wood',
-      doors: { front: u.main ? 'mixed' : 'windows', back: 'wall', sides: 'wall' }, platform: { height: 0, steps: 'none' },
-    }, u.main ? { slots: true, text: '芦雪庵', name: '芦雪庵', y: S.top + PH } : { name: '芦雪庵', y: S.top + PH });
-    earthPlatform(out.kit, g, W / 2 + 0.5, u.depth / 2 + 0.5, PH, { steps: u.main ? 1.8 : 0 });
+      doors: { front: u.main ? 'mixed' : 'windows', back: 'wall', sides: 'wall' }, platformExtra: 0.5,
+      platform: { height: PH, material: 'mud', steps: u.main ? [{ side: 'front', width: 1.8 }] : [], yWorld: S.top },   // r3：arch-cn 'mud' 台基
+    }, u.main ? { slots: true, text: '芦雪庵', name: '芦雪庵', y: S.top } : { name: '芦雪庵', y: S.top });
     placed.push({ ...u, zc, rel, W, g });
     // 村居不施朱漆：槛框、门扇的朱红改为原木色
     g.traverse((m) => { if (m.isMesh && m.userData.matKey === 'red') { m.userData.matKey = 'wood'; m.material = ARCH.materialFor('wood'); } });
     // 山墙竹牖
     g.updateMatrixWorld(true);
     for (const sx of [-1, 1]) {
-      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(sx * (W / 2 + 0.2), 1.6, 0).multiply(new THREE.Matrix4().makeRotationY(sx * Math.PI / 2)));
+      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(sx * (W / 2 + 0.2), 1.6 + PH, 0).multiply(new THREE.Matrix4().makeRotationY(sx * Math.PI / 2)));
       bambooWindow(C, out.kit, M, 0.9, 0.8, R);
     }
     // 后檐墙竹牖（两间）
     for (const x of [-W * 0.28, W * 0.28]) {
-      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(x, 1.7, -u.depth / 2 - 0.2).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
+      const M = g.matrixWorld.clone().multiply(new THREE.Matrix4().makeTranslation(x, 1.7 + PH, -u.depth / 2 - 0.2).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
       bambooWindow(C, out.kit, M, 1.0, 0.7, R);
     }
   }

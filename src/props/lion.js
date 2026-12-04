@@ -191,3 +191,80 @@ function bakeAux(geo, sdf, { aoDist = 0.05, cavDist = 0.01 } = {}) {
   return geo;
 }
 void smin; void smax; void rotY; void mmul;
+
+// ------------------------------------------------------------------ 望天吼（石犼 / 石螭，第 3 轮）
+// 第十七回省亲别墅前"又见一座玉石牌坊，上面龙蟠螭护，玲珑凿就"——牌坊柱顶蹲坐的石兽（清式称望天吼）：
+// 蹲坐、前腿直撑、昂首向天、张口，颈后卷鬃一圈，尾贴背上卷。名义坐标：米，座面 y = 0（底面平切），面朝 +Z，高 ≈ 1.15。
+export const HOU_VERSION = 1;
+export function houSdf() {
+  const g = new Group([], 0.05);
+  g.add(E([0, 0.21, -0.15], [0.21, 0.2, 0.2], 0.08));                        // 臀
+  for (const s of [-1, 1]) {
+    g.add(ER([s * 0.17, 0.17, -0.03], rotX(0.3), [0.1, 0.16, 0.2], 0.06));  // 后腿
+    g.add(E([s * 0.15, 0.045, 0.1], [0.07, 0.045, 0.09], 0.03));           // 后爪
+    g.add(Cn([s * 0.11, 0.5, 0.1], [s * 0.12, 0.08, 0.18], 0.075, 0.06, 0.04)); // 前腿（直撑）
+    g.add(E([s * 0.12, 0.04, 0.22], [0.065, 0.04, 0.08], 0.03));            // 前爪
+    for (const t of [-1, 0, 1]) g.add({ ...Cn([s * 0.12 + t * 0.026, 0.02, 0.29], [s * 0.12 + t * 0.026, 0.06, 0.24], 0.007, 0.007, 0.008), sub: true });
+    g.add(E([s * 0.15, 0.36, 0.15], [0.05, 0.07, 0.05], 0.03));            // 肘后卷毛
+  }
+  g.add(ER([0, 0.42, -0.04], rotX(-0.25), [0.19, 0.27, 0.18], 0.08));        // 躯干（直立）
+  g.add(E([0, 0.52, 0.08], [0.17, 0.17, 0.13], 0.07));                        // 胸
+  g.add(Cn([0, 0.6, 0.03], [0, 0.78, 0.08], 0.15, 0.13, 0.06));               // 颈
+  // 头：大、昂首向天（吻部朝上前方约 50°），张口
+  const hc = [0, 0.86, 0.12];
+  const up = [0, Math.sin(0.9), Math.cos(0.9)];
+  const at = (d, dy = 0) => [hc[0], hc[1] + up[1] * d + dy, hc[2] + up[2] * d];
+  g.add(ER(hc, rotX(-0.7), [0.17, 0.16, 0.15], 0.06));                       // 颅
+  g.add(Cn(at(0.05), at(0.21), 0.11, 0.085, 0.05));                          // 上吻
+  g.add(Cn(at(0.02, -0.07), at(0.16, -0.06), 0.08, 0.06, 0.04));             // 下颌（张开）
+  g.add(S(at(0.23), 0.055, 0.02));                                            // 鼻
+  g.add({ ...ER(at(0.17, -0.035), rotX(-0.4), [0.085, 0.03, 0.08], 0.015), sub: true }); // 口
+  g.add(E(at(0.12, -0.04), [0.04, 0.02, 0.05], 0.01));                       // 舌
+  for (const s of [-1, 1]) {
+    g.add(S([s * 0.075, hc[1] + 0.09, hc[2] + 0.07], 0.038, 0.015));         // 眼
+    g.add(ER([s * 0.08, hc[1] + 0.13, hc[2] + 0.04], rotZ(-0.3 * s), [0.06, 0.025, 0.04], 0.02)); // 眉
+    g.add(Cn([s * 0.07, hc[1] + 0.13, hc[2] - 0.05], [s * 0.1, hc[1] + 0.24, hc[2] - 0.16], 0.03, 0.014, 0.02)); // 角
+    g.add(ER([s * 0.16, hc[1] + 0.02, hc[2] - 0.06], rotZ(0.6 * s), [0.055, 0.03, 0.06], 0.02)); // 耳
+    g.add(Cn([s * 0.08, hc[1] - 0.05, hc[2] + 0.12], [s * 0.14, hc[1] - 0.16, hc[2] + 0.08], 0.025, 0.012, 0.015)); // 须
+    g.add(Cn([s * 0.05, at(0.18)[1] - 0.02, at(0.18)[2] + 0.02], [s * 0.05, at(0.18)[1] - 0.06, at(0.18)[2] + 0.03], 0.012, 0.006, 0.005)); // 犬齿
+  }
+  // 颈后、头后卷鬃（成排螺旋卷）
+  let k = 0;
+  const mc = [0, 0.8, 0.02];
+  for (let row = 0; row < 5; row++) {
+    const el = -0.6 + row * 0.33, n = Math.max(4, Math.round(11 * Math.cos(el * 0.8)));
+    for (let i = 0; i < n; i++) {
+      const az = Math.PI * 0.38 + ((i + 0.5 * (row % 2)) / n) * Math.PI * 1.24;
+      const dir = [Math.cos(el) * Math.cos(az), Math.sin(el), -Math.cos(el) * Math.sin(az)];
+      if (dir[2] > 0.35) continue;
+      g.add(curl([mc[0] + dir[0] * 0.2, mc[1] + dir[1] * 0.2, mc[2] + dir[2] * 0.18], dir, 0.048, (k++ * 0.618) % 1));
+    }
+  }
+  g.add(E([0, 0.76, -0.02], [0.19, 0.17, 0.16], 0.07));                      // 鬃团基体
+  // 背鬃一列 + 尾（火焰形，贴背上卷）
+  for (let i = 0; i < 3; i++) for (const s of [-1, 1]) g.add(curl([s * 0.06, 0.58 - i * 0.1, -0.15 - i * 0.05], [s * 0.3, 0.4, -0.86], 0.042, (k++ * 0.618) % 1));
+  const tail = [[0, 0.16, -0.36], [0, 0.29, -0.39], [0, 0.42, -0.36], [0, 0.52, -0.29]];
+  for (let i = 0; i < tail.length; i++) g.add(curl(tail[i], [0, 0.2, -1], 0.075 - i * 0.008, (k++ * 0.618) % 1));
+  for (const s of [-1, 1]) g.add(curl([s * 0.07, 0.3, -0.37], [s * 0.6, 0.1, -0.8], 0.055, (k++ * 0.618) % 1));
+  const sdf = (x, y, z) => {
+    let d = Math.max(g.eval(x, y, z), -y - 0.005);   // 底面平切（坐在柱顶云冠上）
+    if (d < 0.02) d += 0.0022 * vnoise3(x * 60, y * 60, z * 60);
+    return d;
+  };
+  return { sdf, bounds: { min: [-0.33, -0.05, -0.5], max: [0.33, 1.2, 0.44] } };
+}
+
+export function buildHouGeometry(lod = 0, detail = 1) {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+  const L = houSdf();
+  const cell = [0.011, 0.022, 0.05][lod] / Math.sqrt(Math.max(0.25, detail));
+  const geo = meshSDF(L.sdf, { min: L.bounds.min, max: L.bounds.max, cell, smooth: 1, smoothFactor: 0.45, project: 1, bandScale: 1.6 });
+  bakeAux(geo, L.sdf, { aoDist: 0.05, cavDist: 0.01 });
+  const ms = typeof performance !== 'undefined' ? Math.round(performance.now() - t0) : 0;
+  console.log(`[props] hou lod${lod}: ${geo.index.count / 3} tris, ${ms} ms`);
+  return geo;
+}
+/** 烘焙缓存版（generated/props-hou-*.bin） */
+export async function houGeometry(lod = 0) {
+  return loadOrBuild(`props-hou-l${lod}-v${HOU_VERSION}`, () => buildHouGeometry(lod));
+}

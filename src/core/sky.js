@@ -1,6 +1,7 @@
 // Sky dome: art-directed clear-sky gradient + raymarched volumetric cumulus layer + sun disk.
 // Shares the atmosphere uniforms so the horizon matches the aerial perspective of distant terrain.
 // Also used (with uEnvPass = 1, no sun disk, fewer steps) to build the image-based lighting environment.
+// look r3：月夜（第七十六回"只见天上一轮皓月，池中一轮水月，上下争辉"）——uMoon 把日轮画成月盘，uStars 星空。
 //
 // Volumetric clouds use two tileable 3D noise textures generated once on the GPU
 // (ensureCloudTextures(renderer), called by core/lighting.js):
@@ -25,6 +26,10 @@ export const SKY = {
   // instead of the light direction (refs 3/7/8 show the sun in frame while the scene is lit from the left)
   uSunDiskMode: { value: 0 },
   uSunDiskDir: { value: new THREE.Vector3(0, 0.34, -0.94) },
+  // look r3（月夜）：uMoon = 1 时日轮画成月盘（不做临边昏暗，盘面有"月海"暗斑，边缘略软）；默认 0 = 日轮（与 r2 相同）
+  uMoon: { value: 0 },
+  // look r3（月夜）：星空。x = 最亮星的辐亮度（0 关闭），y = 每格有星的概率，z = 格网密度（天球上每弧度格数）
+  uStars: { value: new THREE.Vector3(0, 0.3, 260) },
   // ---- cumulus layer
   uCloudCover: { value: 0.5 },     // 每个格子有云的概率（约 0.5 → 天空 25–35% 有云）
   uCloudScale: { value: 1.0 },     // 水平尺度倍数（云团大小与间距）
@@ -279,6 +284,8 @@ const frag = /* glsl */ `
 varying vec3 vDir;
 uniform float uSunDisk;
 uniform float uSunSize;
+uniform float uMoon;
+uniform vec3 uStars;
 ${CU_UNIFORMS}
 uniform vec3 uCirrus;
 uniform float uCirrusField;
@@ -417,12 +424,42 @@ void main() {
   }
   // ---- below the horizon: ground bounce (absolute radiance; mostly matters for the env map)
   if (d.y < 0.0) col = mix(col, uGround, smoothstep(0.0, -0.18, d.y));
+  // ---- look r3：星空（只在可见天空；格网里每格至多一颗，确定性哈希；被云、地平线霾与月光淹没）
+  if (uStars.x > 0.0 && uEnvPass < 0.5 && d.y > 0.0) {
+    vec3 g = d * uStars.z;
+    vec3 cid = floor(g);
+    vec3 h = cgHash33(cid + 17.0);
+    if (h.x < uStars.y) {
+      vec3 sp = normalize((cid + 0.25 + 0.5 * cgHash33(cid + 3.1)) / uStars.z);
+      float ang = length(d - sp);                       // 小角度近似（弧度）
+      float px = 0.55 / uStars.z;                       // 星点半径约为格宽的一半以内
+      float mag = pow(h.y, 6.0);                        // 亮星少、暗星多
+      float star = exp(-ang * ang / (px * px * 0.08)) * mag;
+      vec3 tint = mix(vec3(0.8, 0.88, 1.0), vec3(1.0, 0.92, 0.8), h.z);
+      float muM = dot(d, cgVisibleSunDir());
+      float wash = 1.0 - smoothstep(0.93, 0.995, muM);  // 月旁 20° 内星被月光淹没
+      col += tint * star * uStars.x * Tc * wash * smoothstep(0.03, 0.25, d.y);
+    }
+  }
   // ---- sun disk (not in the env map, the directional light handles it)
   if (uEnvPass < 0.5) {
     float mu = dot(d, cgVisibleSunDir());
     float cosR = cos(uSunSize);
-    float disk = smoothstep(cosR - 0.00002, cosR + 0.00001, mu);
-    col += uSunColor * uSunDisk * disk * (0.6 + 0.4 * smoothstep(cosR, 1.0, mu)) * Tc;
+    if (uMoon > 0.5) {
+      // look r3：月盘——盘面亮度几乎均匀，几块"月海"暗斑（低频噪声，盘面坐标随月方向固定），边缘软 1 px 左右
+      vec3 md = cgVisibleSunDir();
+      vec3 mt = normalize(cross(md, vec3(0.0, 1.0, 0.0)));
+      vec3 mb = cross(mt, md);
+      vec2 q = vec2(dot(d, mt), dot(d, mb)) / uSunSize;   // 盘面单位坐标
+      float r = length(q);
+      float disk = 1.0 - smoothstep(0.9, 1.04, r);
+      float maria = cgVfbm2(q * 1.6 + vec2(3.1, 1.7), 3);
+      float alb = mix(1.0, 0.62, smoothstep(0.48, 0.68, maria)) * (0.9 + 0.1 * sqrt(max(1.0 - r * r, 0.0)));
+      col += uSunColor * uSunDisk * disk * alb * Tc;
+    } else {
+      float disk = smoothstep(cosR - 0.00002, cosR + 0.00001, mu);
+      col += uSunColor * uSunDisk * disk * (0.6 + 0.4 * smoothstep(cosR, 1.0, mu)) * Tc;
+    }
   }
   // r5: alpha 0 = sky in the HDR target (the grade uses the accumulated alpha as a sky mask: no local
   // contrast boost on clouds); the env pass ignores alpha

@@ -308,6 +308,23 @@ export function buildMenlou(o = {}) {
       polygon(bt, P, [sx, 0, 0], null, [0.05, 0.5, 0, 0]);
     }
   }
+  // ---- 第 3 轮（大观园 sites）：清水脊两端的蝎子尾——正脊端头一段斜向上挑的砖瓦翘尾（三节，逐节加陡），
+  //   代替原来的平头正脊。o.ridgeTail === false 时不出；远景不出。
+  if (o.ridgeTail !== false && lod !== 'far' && info.ridgeTop !== undefined) {
+    const tb = kit.mb('tile');
+    const yT = info.ridgeTop, w2 = 0.07;
+    for (const sx of [-1, 1]) {
+      let x = sx * ((info.ridgeHalf ?? hx) - 0.04), y = yT - 0.1;
+      const segs = [[0.2, 0.2], [0.16, 0.45], [0.12, 0.75]];   // [长, 仰角 rad]
+      for (const [len, a] of segs) {
+        const M = new THREE.Matrix4().makeTranslation(x, y, 0).multiply(new THREE.Matrix4().makeRotationZ(sx * a));
+        tb.push(); tb.apply(M);
+        box(tb, sx > 0 ? [0, -0.06, -w2] : [-len, -0.06, -w2], sx > 0 ? [len + 0.02, 0.06, w2] : [0.02, 0.06, w2], { aux: [0.1, 0.3, 0, 2] });
+        tb.pop();
+        x += sx * Math.cos(a) * len; y += Math.sin(a) * len;
+      }
+    }
+  }
   // ---- 门扇（可选）：两扇本色板门，开在墙中线、半掩
   if (o.doors) {
     const sk = new Kit('door', {}); sk.woodKey = 'wood';

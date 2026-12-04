@@ -1,5 +1,5 @@
-// 烘焙道具雕塑：node tools/bake.mjs props（在渲染节点上执行，写 generated/props-lion-*.bin、props-deer-*.bin）
-import { lionGeometry } from '../props/lion.js';
+// 烘焙道具雕塑：node tools/bake.mjs props（在渲染节点上执行，写 generated/props-lion-*.bin、props-deer-*.bin、props-hou-*.bin）
+import { lionGeometry, houGeometry } from '../props/lion.js';
 import { deerGeometry } from '../props/deer.js';
 
 export async function bake() {
@@ -7,5 +7,6 @@ export async function bake() {
     await lionGeometry('m', lod);
     await lionGeometry('f', lod);
     await deerGeometry(lod);
+    await houGeometry(lod);
   }
 }

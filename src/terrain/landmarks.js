@@ -257,6 +257,8 @@ function cityWalls(engine, B, archGroups) {
 }
 
 // ------------------------------------------------------------------ 构建
+/** 离园墙多近以内不画简模树冠（交给 vegetation 的真树），米 */
+const CROWN_NEAR = 260;
 /**
  * @param {Engine} engine
  * @returns {{ group: THREE.Group, tris: number }}
@@ -293,8 +295,11 @@ export function buildLandmarks(engine) {
     }
     if (!seen || gs < 30) continue;
     // 院中树（槐、榆、枣）；离园墙 30 m 内交给 vegetation 的真树
+    // 第 3 轮（terrain-water）：离园墙 CROWN_NEAR 以内不再画二十面体树冠——vegetation 在园外 6 m 起已种真树（scatter.js 第 4 节），
+    // 近处的二十面体又高又尖、棱面分明，镜头 6 园墙外读成一排低多边形的尖丘；树冠也压矮（高 / 半径 1.4–1.9 → 1.05–1.45），顶不再尖
     const tree = (u, k, x, z, rr) => {
-      const hh = rr * (1.4 + 0.5 * hash2(u, k, 25)), tint = 0.8 + 0.4 * hash2(u, k, 26);
+      if (gardenSD(x, z) < CROWN_NEAR) return;
+      const hh = rr * (1.05 + 0.4 * hash2(u, k, 25)), tint = 0.8 + 0.4 * hash2(u, k, 26);
       crown(B, x, y + 1.8 + 1.6 * hash2(u, k, 27), z, rr, hh, [yardTree[0] * tint, yardTree[1] * tint, yardTree[2] * (0.75 + 0.5 * hash2(u, k, 28))], (i) => hash2(u * 31 + k, i, 29), vd < 600);
       crowns++;
     };

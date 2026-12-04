@@ -267,6 +267,22 @@ function mainHillStones(engine, batch, info, reg, lod, ground) {
     reg(yellowPile(batch, rng, x, z, { ground, height: rng.range(1.2, 1.9), lod: lod(x, z) }), 'rockery');
     n++;
   }
+  // 第 3 轮：南坡（镜头 10 正对的坡面）补叠石——坎下坡脚、坎上山腰几组太湖石与黄石堆，石间推灌丛与蕨草挂点
+  const SOUTH = [[5.8, -127.2, 2.2, 't'], [9.5, -125.2, 1.6, 'y'], [23.5, -125.8, 2.4, 't'], [29.8, -131.5, 1.5, 'y'],
+    [6.5, -137.5, 2.6, 't'], [9.6, -136.1, 1.8, 'y'], [23.2, -135.8, 2.8, 't'], [25.5, -141.5, 1.6, 'y'], [-0.5, -137.8, 2.0, 't']];
+  for (const [x, z, H, kind] of SOUTH) {
+    if (waterSDF(x, z) < 2.5 || onPlateau(x, z) || occupied(engine, x, z, 1.4) || nearScarpLine(x, z, 2.5)) {
+      const tags = engine.footprints.query(x, z, 1.4).filter((h) => !MY_TAGS.includes(h.tag)).map((h) => h.tag);
+      (info.skipped ||= []).push(`south ${x},${z}: ${[...new Set(tags)].join('/') || (onPlateau(x, z) ? 'plateau' : nearScarpLine(x, z, 2.5) ? 'scarp' : 'water')}`);
+      continue;
+    }
+    if (kind === 'y') reg(yellowPile(batch, rng, x, z, { ground, height: H, lod: lod(x, z) }), 'rockery');
+    else reg(taihuGroup(batch, rng, x, z, { ground, height: H, lod: 0, companions: rng.int(2, 4), compScale: [0.22, 0.5], subPeaks: rng.int(0, 1) }), 'rockery');
+    info.southStones = (info.southStones || 0) + 1;
+    for (let k = 0; k < 2; k++) shrub(x + rng.range(-3, 3), z + rng.range(1.5, 3.2) * (rng.chance(0.5) ? 1 : -1), rng.range(1.1, 1.8));
+    const hx = x + rng.range(-1.5, 1.5), hz = z + rng.range(1.2, 2.0);
+    (sl.herb ||= []).push({ pos: [hx, heightAt(hx, hz), hz], size: rng.range(1.2, 1.7), tag: 'herb', kind: rng.chance(0.6) ? 'fern' : 'fragrant' });
+  }
   // 坡面灌丛位：团块噪声决定疏密（一丛丛，不均匀撒）；坡脚与山腰多、山脊少
   const nGrid = 3.2;
   for (let gz = cz - rMax; gz <= cz + rMax; gz += nGrid) for (let gx = cx - rMax; gx <= cx + rMax; gx += nGrid) {
@@ -277,6 +293,38 @@ function mainHillStones(engine, batch, info, reg, lod, ground) {
     if (rng.random() > 0.38 * Math.max(0, clump - 0.35)) continue;
     if (nearScarpLine(x, z, 4)) continue;
     shrub(x, z, rng.range(1.0, 1.9));
+  }
+}
+
+// ------------------------------------------------------------------ 穿坎石径（第 3 轮）
+// 第七十六回"凸碧山庄……山之高脊"、"山之低洼近水处，就叫作凹晶"："一上一下"之间，自凹晶池北岸穿过凸碧南坎中的一道石峡，
+// 黄石蹬道直上山顶平台南沿（layout.SCARPS[].path；地形与 SDF 石壁都在此让开）。两侧压几块太湖石、石脚推蕨草与灌丛挂点。
+function scarpPath(engine, batch, rng, sc, info, reg, ground, lodB) {
+  const pts = [];
+  const P = sc.path;
+  for (let i = 0; i < P.length - 1; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[i + 1], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 1.0));
+    for (let k = 0; k < n; k++) pts.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+  }
+  pts.push(P[P.length - 1]);
+  const ok = pts.filter(([x, z]) => waterSDF(x, z) > 0.8 && !(HF.plateauSD && HF.plateauSD(x, z) < -0.5));
+  if (ok.length < 4) return;
+  reg(steps(batch, rng, ok, { ground, lod: () => lodB, tread: 0.62 }), 'rockery');
+  engine.footprints.addPath(ok, 1.2, 'rockery');
+  info.scarpPathSteps = ok.length;
+  // 石径两侧的太湖石与灌丛、蕨草
+  const sl = engine.slots;
+  for (let i = 2; i < ok.length - 1; i += 3) {
+    const [x0, z0] = ok[i - 1], [x1, z1] = ok[i + 1];
+    let tx = x1 - x0, tz = z1 - z0; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    const side = i % 2 ? 1 : -1, off = rng.range(1.8, 2.6);
+    const x = ok[i][0] - tz * side * off, z = ok[i][1] + tx * side * off;
+    if (waterSDF(x, z) < 1.5 || occupied(engine, x, z, 1.0)) continue;
+    if (rng.chance(0.6)) reg(taihuGroup(batch, rng, x, z, { ground, height: rng.range(1.4, 2.4), lod: 0, companions: rng.int(1, 3), compScale: [0.22, 0.45] }));
+    else reg(shoreCluster(batch, rng, x, z, { ground, toWater: () => [side * -tz, side * tx], lod: () => lodB, kind: 'taihu', scale: rng.range(0.9, 1.3) }));
+    const hx = x - tz * side * 1.4, hz = z + tx * side * 1.4;
+    (sl.herb ||= []).push({ pos: [hx, heightAt(hx, hz), hz], size: rng.range(1.2, 1.7), tag: 'herb', kind: rng.chance(0.6) ? 'fern' : 'fragrant' });
+    if (rng.chance(0.5) && engine.footprints.isFree(hx + tx, hz + tz, 0.8)) (sl.specimen_tree ||= []).push({ pos: [hx + tx, heightAt(hx + tx, hz + tz), hz + tz], facing: 0, size: rng.range(1.2, 1.8), tag: 'shrub', species: 'shrub' });
   }
 }
 
@@ -366,17 +414,25 @@ export function buildWorldRockery(engine, batch) {
       reg(taihuGroup(batch, rng, x, z, { ground, height: G.H, lod: 0, companions: G.comp, compScale: [0.2, 0.42], subPeaks: G.sub }));
       info.peaks++; info.qinfang = (info.qinfang || 0) + 1;
     }
-    for (const [x, z, sc] of [[22.6, 108.2, 1.0], [25.4, 107.3, 1.2], [30.5, 107.6, 0.9], [17.4, 109.6, 0.8], [15.5, 97.2, 1.1], [21, 97, 0.9], [27, 96, 1.2]]) {
+    for (const [x, z, sc] of [[22.6, 108.2, 1.0], [25.4, 107.3, 1.2], [30.5, 107.6, 0.9], [17.4, 109.6, 0.8], [15.5, 97.2, 1.1], [21, 97, 0.9], [27, 96, 1.2],
+      [12.6, 112.4, 0.8], [33.6, 106.6, 1.1], [28.6, 108.6, 0.9]]) {
       if (occupied(engine, x, z, 0.8)) continue;
       reg(shoreCluster(batch, rng, x, z, { ground, toWater: toWaterFn, lod: () => 0, kind: 'taihu', scale: sc }));
     }
     if (!occupied(engine, 31, 117.5, 1.5)) reg(yellowPile(batch, rng, 31, 117.5, { ground, height: 1.6, lod: 0 }));
+    // 第 3 轮（director 请求）：东南岸土路南移 3.5 m 后，溪与路之间叠一片卧石（圆浑的太湖石块成堆，不立尖峰，桥前一段压低）
+    for (const [x, z, sc] of [[15.8, 113.2, 1.3], [20.8, 112.6, 1.5], [24.2, 111.2, 2.0], [27.6, 109.4, 2.3], [31.4, 109.6, 1.9], [34.4, 108.6, 1.6]]) {
+      if (waterSDF(x, z) < 1.0 || occupied(engine, x, z, 1.0)) { (info.skipped ||= []).push(`qf-se ${x},${z}`); continue; }
+      reg(shoreCluster(batch, rng, x, z, { ground, toWater: toWaterFn, lod: () => 0, kind: 'taihu', scale: sc }));
+      info.qinfang = (info.qinfang || 0) + 1;
+    }
     fpr.addRect(20, 87.5, 9, 2.5, 0, 'rockery');
     // 石间蕨草、石脚香草（flora 消费）；北岸峰后两丛灌木、一株桃（ref2 叠石间的桃花）
-    for (const [x, z, sp, sz] of [[19.5, 84.6, 'shrub', 1.6], [25.5, 83.8, 'shrub', 1.3], [13.5, 85.6, 'peach', 6.5]]) {
+    for (const [x, z, sp, sz] of [[19.5, 84.6, 'shrub', 1.6], [25.5, 83.8, 'shrub', 1.3], [13.5, 85.6, 'peach', 6.5],
+      [29.8, 113.8, 'peach', 5.5], [20.2, 114.2, 'shrub', 1.4], [33.2, 112.6, 'shrub', 1.5]]) {
       if (waterSDF(x, z) > 2 && fpr.isFree(x, z, 1)) (engine.slots.specimen_tree ||= []).push({ pos: [x, heightAt(x, z), z], facing: 0, size: sz, tag: sp, species: sp });
     }
-    for (const [x, z] of [[22.4, 109.6], [26, 107.8], [19, 90.2], [24.5, 89.5], [14.5, 91.6]]) (engine.slots.herb ||= []).push({ pos: [x, heightAt(x, z), z], size: 1.3, tag: 'herb', kind: rng.chance(0.5) ? 'fern' : 'fragrant' });
+    for (const [x, z] of [[22.4, 109.6], [26, 107.8], [19, 90.2], [24.5, 89.5], [14.5, 91.6], [17.5, 112.4], [29.6, 109.8], [25.8, 112.6], [32.8, 108.6]]) (engine.slots.herb ||= []).push({ pos: [x, heightAt(x, z), z], size: 1.3, tag: 'herb', kind: rng.chance(0.5) ? 'fern' : 'fragrant' });
   }
 
   // ---------------- 3. 岸线：青石驳岸 + 湖岸点石
@@ -477,8 +533,19 @@ export function buildWorldRockery(engine, batch) {
   const scarps = (T && T.scarps) || (typeof HF.scarpLines === 'function' ? HF.scarpLines() : []);
   scarps.forEach((sc, si) => {
     const rng = engine.rng('rockery-scarp-' + si);
-    const line = sc.pts.filter((p) => waterSDF(p.x, p.z) > 3 && !occupied(engine, p.x, p.z, 1.5));
-    (info.scarps ||= []).push(`${sc.name} ${line.length}/${sc.pts.length}`);
+    // 第 3 轮：第 2 轮只放上 27/33——坎脚线西端 6 点压在 longcui 的"凸碧—凹晶"蹬道占地（'longcui-trail'）上被整点丢掉。
+    // 坎面石壁本是 SDF 叠石山（cuizhang.js），坎脚线不再按别人的占地截断（只去掉临水点）；
+    // 落石、坎脚占地逐点避让别人的占地与穿坎石径。日志里列出避让的点数与占地标签。
+    const why = {};
+    const onPath = (x, z, d) => sc.path && HF.distPolyline(x, z, sc.path).d < d;
+    const line = sc.pts.filter((p) => waterSDF(p.x, p.z) > 3);
+    const free = line.filter((p) => {
+      if (onPath(p.x, p.z, 2.4)) { why['石径'] = (why['石径'] || 0) + 1; return false; }
+      const hit = engine.footprints.query(p.x, p.z, 1.5).find((h) => !MY_TAGS.includes(h.tag));
+      if (hit) { why[hit.tag] = (why[hit.tag] || 0) + 1; return false; }
+      return true;
+    });
+    (info.scarps ||= []).push(`${sc.name} ${line.length}/${sc.pts.length}` + (free.length < line.length ? ' (坎脚避让 ' + Object.entries(why).map(([k, v]) => k + '×' + v).join(' ') + ')' : ''));
     if (line.length < 8) return;
     const mid = line[line.length >> 1];
     const lodB = lod(mid.x, mid.z);
@@ -486,7 +553,24 @@ export function buildWorldRockery(engine, batch) {
     const fx = mid.nx * 3.0, fz = mid.nz * 3.0;
     const tiers = Math.max(3, Math.min(6, Math.ceil(sc.H / 1.15) + 1));
     // 第 1 轮（terrain-water）：坎面石壁改由 rockery/cuizhang.js 的 SDF 叠石山生成（rangeSpecs），这里只补坎脚落石
-    if (!engine.params?.get?.('scarpBand')) { info.bands++; fpr.addPath(line.map((p) => [p.x, p.z]), 2.2, 'rockface'); for (let k = 0; k < 4; k++) { const p = line[rng.int(2, line.length - 3)]; reg(shoreCluster(batch, rng, p.x + p.nx * rng.range(2.5, 5), p.z + p.nz * rng.range(2.5, 5), { ground, toWater: () => [p.nx, p.nz], lod: () => lodB, kind: 'mix', scale: rng.range(0.7, 1.1) })); } return; }
+    if (!engine.params?.get?.('scarpBand')) {
+      info.bands++;
+      // 坎脚占地：连续的未避让段各登记一段
+      let run = [];
+      const flushRun = () => { if (run.length >= 2) fpr.addPath(run.map((p) => [p.x, p.z]), 2.2, 'rockface'); run = []; };
+      for (const p of line) { if (free.includes(p)) run.push(p); else flushRun(); }
+      flushRun();
+      // 坎脚落石：6 处（第 2 轮 4 处），落点避开别人的占地与石径
+      for (let k = 0, n = 0; k < 24 && n < 6; k++) {
+        const p = free[rng.int(1, free.length - 2)], o = rng.range(2.5, 5);
+        const x = p.x + p.nx * o, z = p.z + p.nz * o;
+        if (waterSDF(x, z) < 1.5 || occupied(engine, x, z, 1.2) || onPath(x, z, 2.2)) continue;
+        reg(shoreCluster(batch, rng, x, z, { ground, toWater: () => [p.nx, p.nz], lod: () => lodB, kind: 'mix', scale: rng.range(0.7, 1.2) }));
+        n++;
+      }
+      if (sc.path) scarpPath(engine, batch, rng, sc, info, reg, ground, lodB);
+      return;
+    }
     // r3：坎面/山面黄石登记为 'rockface'（植被只让开树干，油松可以长在石壁上方，ref3 的松石相映）
     reg(yellowBand(batch, rng, line, {
       // r6：扁宽的横纹块石（wide），读成成层的山石而不是一摞等大的方块

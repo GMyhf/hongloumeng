@@ -14,6 +14,12 @@ import { SKY } from '../core/sky.js';
 
 /** r4：全部水面网格（大湖 + 各小水池）：任一反射 pass 里都隐藏，避免水面互相嵌套反射 */
 export const ALL_WATER = new Set();
+/**
+ * 大观园第 3 轮（night）：按镜头方案切换的反射 pass 选项（surface.js applyWaterScheme 设置）。
+ * keepDisk：反射 pass 里保留天空的日 / 月盘。白天 false（日面闪光由水面 GGX 负责，同第 2 轮）；
+ * 中秋月夜 true——第七十六回"天上一轮皓月，池中一轮水月"，倒影里的月轮要清晰。
+ */
+export const REFL_OPTS = { keepDisk: false };
 let BUSY = false; // 同一时刻只做一个反射 pass（小水池的反射 pass 里，大湖的 onBeforeRender 不再嵌套渲染）
 
 export class PlanarReflection {
@@ -43,6 +49,8 @@ export class PlanarReflection {
     this._key = '';
     this.renders = 0;
     this.enabled = true;
+    // perf r3（确定性）：engine.renderStill 丢弃"首次用到新着色器程序"的样本重做时，倒影缓存也要作废重画
+    engine.onCacheReset?.(() => { this._key = ''; });
     this.hidden = []; // objects to hide during the pass (water meshes)
     this.margin = 0.18;
   }
@@ -50,7 +58,8 @@ export class PlanarReflection {
   _frameKey(camera) {
     const p = camera.position, e = camera.matrixWorld.elements;
     const r = (v) => Math.round(v * 200) / 200;
-    return [r(p.x), r(p.y), r(p.z), r(e[8] * 10), r(e[9] * 10), r(e[10] * 10), r(e[4] * 10), camera.fov, camera.aspect, this.engine.time, this.engine.width].join(',');
+    // 第 3 轮：方案（日 / 月盘是否入倒影）也进缓存键——同一机位换方案时必须重渲
+    return [r(p.x), r(p.y), r(p.z), r(e[8] * 10), r(e[9] * 10), r(e[10] * 10), r(e[4] * 10), camera.fov, camera.aspect, this.engine.time, this.engine.width, REFL_OPTS.keepDisk ? 1 : 0, this.engine.shot?.id ?? ''].join(',');
   }
 
   /** call from onBeforeRender of the water mesh */
@@ -126,7 +135,7 @@ export class PlanarReflection {
     ATMO.uAtmoEnabled.value = 0;
     // no sun disk (the GGX sun term on the water does the glint). NOT uEnvPass: that would also scale the
     // sky down to the dim IBL level (SKY.uEnvScale) and subdue the clouds — reflections need the visible sky.
-    if (SKY.uSunDisk) SKY.uSunDisk.value = 0;
+    if (SKY.uSunDisk && !REFL_OPTS.keepDisk) SKY.uSunDisk.value = 0;
     renderer.setRenderTarget(this.rt);
     renderer.state.buffers.depth.setMask(true);
     renderer.clear(true, true, false);

@@ -14,7 +14,9 @@ import { ATMO_GLSL } from '../core/atmosphere.js';
 import { NOISE_GLSL } from '../core/glsl.js';
 import { hashString } from '../core/rng.js';
 import { SKY } from '../core/sky.js';
-import { PlanarReflection, ALL_WATER } from './reflection.js';
+import { PlanarReflection, ALL_WATER, REFL_OPTS } from './reflection.js';
+import { schemeOf } from '../world/looks.js';
+import { installNight } from '../core/night.js';
 import { RIFFLES } from '../world/heightfield.js';
 
 /** 石矶白沫的 uniform（heightfield.RIFFLES，最多 6 处；小水池不用） */
@@ -87,6 +89,13 @@ uniform vec2 uWind;        // 风向（单位向量），猫爪风斑块沿它�
 uniform float uCalm;       // 无风带比例（0..1）
 uniform vec3 uSunIrrW;     // r6：太阳辐照（= SKY.uSunIrr）
 uniform float uBodyUnshadow; // r6：水体散射里不受投影遮挡的份额
+// 大观园第 3 轮（night）：方案切换（白天全为 0 / 1，与第 2 轮逐像素一致）
+uniform float uMoonPath;     // 月路（池中水月下的闪烁光带）增益；0 = 关
+uniform float uMoonSig;      // 月路的子像素波面斜率均方根（越大光带越宽、越长）
+uniform float uGlitCell;     // 月路碎银的分格密度（每米格数）
+uniform float uDirSpec;      // 直射镜面（GGX 日/月高光）倍数
+uniform float uDiskModeW; uniform vec3 uDiskDirW;   // = SKY.uSunDiskMode / uSunDiskDir（月盘画在哪，月路就对着哪）
+uniform float uIce;          // 雪景薄冰（0 = 无）：近岸浅水先结
 
 uniform sampler2D tLotus; uniform vec4 uLotusB;
 // 石矶（terrain-water r1）：每处 (x, z, 流向 tx, tz) 与 (半宽, 长, 强度, 0)；第十七回"清溜泻于石隙之下""清溪泻雪"
@@ -320,6 +329,19 @@ const SURF_COLOR = /* glsl */`
     wReflW *= 1.0 - rif.y;
     wRough = mix(wRough, 0.45, rif.y);
   }
+  // 第 3 轮（night）：雪景薄冰——近岸浅水处一层灰白的冰（边缘按噪声破碎），不透明、哑光，挡住倒影
+  if (uIce > 0.0) {
+    float edge = 0.25 + 0.9 * uIce + 0.5 * (cgVnoise2(P.xz * 0.18 + 2.3) - 0.5) + 0.15 * (cgVnoise2(P.xz * 0.9 + 7.1) - 0.5);
+    float ice = (1.0 - smoothstep(edge - 0.08, edge + 0.08, depthSoft)) * (1.0 - wLeaf);
+    vec3 iceC = vec3(0.30, 0.33, 0.36) * (0.8 + 0.35 * cgVnoise2(P.xz * 1.7 + 1.1));
+    iceC = mix(iceC, vec3(0.62, 0.64, 0.66), smoothstep(0.55, 0.8, cgVnoise2(P.xz * 0.6 + 4.4)) * 0.6);   // 冰上薄雪
+    diffuseColor.rgb = mix(diffuseColor.rgb, iceC, ice);
+    diffuseColor.a = mix(diffuseColor.a, 1.0, ice);
+    wN = normalize(mix(wN, vec3(0.0, 1.0, 0.0), ice));
+    wReflW *= 1.0 - 0.7 * ice;
+    wRough = mix(wRough, 0.3, ice);
+    wFoam = max(wFoam, ice);
+  }
 `;
 
 // r6：水体散射光不全被投影挡住（director r6 §8 镜头 5：台基投在水面上的影子成了边缘锐利的纯黑块）。
@@ -330,6 +352,59 @@ const SURF_EMISSIVE = /* glsl */`
   float kU = uBodyUnshadow * (1.0 - max(wLeaf, wFoam));
   totalEmissiveRadiance += diffuseColor.rgb * uSunIrrW * max(dot(wN, uSunDir), 0.0) * RECIPROCAL_PI * kU;
   diffuseColor.rgb *= 1.0 - kU;
+}
+// 第 3 轮（night）：月路。"池中一轮水月"——满月低悬（高 16°）时，分辨不出的细波面把月轮的倒影拉成一道竖向光带：
+// 包络 = 波面斜率（各向同性高斯，均方根 uMoonSig）恰好把月光反进眼睛的概率（Cox–Munk / Beckmann 形式，
+// 半程向量 + 可分辨波纹的斜率，低月时自然竖长横窄）；其上按子像素随机面元取闪点，静帧里读作"碎银"。
+// 遮挡：水面点看不见月亮（被岸树、山、馆挡住）就没有月路——直接查平面反射的深度图：沿月方向的倒影像素若是物体而非天空，即被挡。
+if (uMoonPath > 0.0) {
+  vec3 V = cgV, P = vec3(cgP.x, uLevel, cgP.z);
+  vec3 Lm = uDiskModeW > 0.5 ? normalize(uDiskDirW) : uSunDir;
+  vec3 Hm = normalize(V + Lm);
+  float s2 = uMoonSig * uMoonSig;
+  // 斜率空间：反射月光所需的面元斜率 hq；可分辨的波纹斜率 sl（wN）；其余是子像素的随机面元（均方根 uMoonSig）
+  vec2 hq = -Hm.xz / max(Hm.y, 0.05);
+  vec2 sl = -wN.xz / max(wN.y, 0.2);
+  vec2 dq = hq - sl;
+  float pSlope = exp(-dot(dq, dq) / (2.0 * s2)) / (6.2832 * s2);
+  float Fm = 0.02 + 0.98 * pow(1.0 - clamp(dot(Hm, V), 0.0, 1.0), 5.0);
+  float geo = Fm / (4.0 * max(V.y, 0.05) * pow(max(Hm.y, 0.05), 4.0));
+  // 碎银：水面按 1/uGlitCell 米分格，每格一块随机斜率的小面（Box–Muller 高斯），斜率落在 hq 附近（容差 tol）的格子闪亮；
+  // 期望值等于包络（hit / (π tol²) 的均值 = pSlope），所以远处（一格小于一个像素）平滑过渡到包络而亮度不跳
+  vec2 cid = floor(P.xz * uGlitCell);
+  vec2 rr = cgHash22(cid + floor(uTime * 5.0) * vec2(17.0, 31.0));
+  float rad = sqrt(-2.0 * log(max(rr.x, 1e-5))) * uMoonSig;
+  vec2 tq = rad * vec2(cos(6.2832 * rr.y), sin(6.2832 * rr.y));
+  vec2 e2 = dq - tq;
+  float tol = uMoonSig * 0.3;
+  // 闪点是格内一个随机位置的小圆斑（半径 0.32 格，屏幕上因透视压成横向短线），不是整格方块；能量按面积占比补回
+  vec2 sp = fract(P.xz * uGlitCell) - (0.25 + 0.5 * cgHash22(cid + 7.7));
+  float dotm = 1.0 - smoothstep(0.2, 0.32, length(sp));
+  float sparkle = dotm * exp(-dot(e2, e2) / (tol * tol)) / (3.14159 * tol * tol * 0.25);
+  float pxm = max(length(dFdx(P.xz)), length(dFdy(P.xz)));
+  float far = smoothstep(0.5, 2.0, pxm * uGlitCell);
+  float path = geo * mix(mix(pSlope * 0.06, sparkle, 0.94), pSlope, far);
+  float vis = 1.0;
+  if (uReflOn > 0.5) {
+    vec4 cm = uReflMatrix * vec4(Lm, 0.0);
+    vec2 um = cm.xy / cm.w;
+    if (cm.w > 0.0 && um.x > 0.002 && um.x < 0.998 && um.y > 0.002 && um.y < 0.998) {
+      // 反射图里朝月方向是天空（深度 = 1）才可见；按水面点的投影修正视差：取 P 处的反射 uv 偏到月方向
+      vec4 cp = uReflMatrix * vec4(P + Lm * 400.0, 1.0);
+      vec2 up = cp.xy / cp.w;
+      // 5 点平均（柳叶卡片在深度图里是细碎的二值边缘，单点会在月路上划出梳齿状条纹）
+      if (cp.w > 0.0) {
+        vec2 tx = 2.0 / uReflSize;
+        vis = 0.0;
+        for (int k = 0; k < 5; k++) {
+          vec2 o = k == 0 ? vec2(0.0) : k == 1 ? vec2(tx.x, 0.0) : k == 2 ? vec2(-tx.x, 0.0) : k == 3 ? vec2(0.0, tx.y) : vec2(0.0, -tx.y);
+          vis += step(0.99999, textureLod(tReflDepth, clamp(up + o, 0.001, 0.999), 0.0).r);
+        }
+        vis *= 0.2;
+      }
+    }
+  }
+  totalEmissiveRadiance += uSunIrrW * uMoonPath * path * vis * (1.0 - max(wLeaf, wFoam));
 }
 `;
 const SURF_ROUGH = /* glsl */`roughnessFactor = wRough;`;
@@ -403,6 +478,7 @@ export function makeSurfaceMaterial(uniforms) {
     baseCompile(shader, r);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>\n${INJECT_REFL}`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= uDirSpec;')
       .replace('#include <fog_fragment>', FOG_PREMUL);
   };
   mat.userData.shaderKey += ':w' + hashString(INJECT_REFL + FOG_PREMUL).toString(36);
@@ -456,6 +532,9 @@ function baseUniforms({ level, poolDepth = 0, maps = null, ocean, reflection = n
     uEnvBoost: { value: 1 / 0.34 },
     uFrameW: SKY.uFrame,
     uSunIrrW: SKY.uSunIrr, uBodyUnshadow: { value: 0.55 },
+    // 第 3 轮（night）：方案参数（缺省 = 白天，与第 2 轮一致；按镜头由 applyWaterScheme 切换）
+    uMoonPath: { value: 0 }, uMoonSig: { value: 0.06 }, uGlitCell: { value: 9 }, uDirSpec: { value: 1 }, uIce: { value: 0 },
+    uDiskModeW: SKY.uSunDiskMode, uDiskDirW: SKY.uSunDiskDir,
     uReflGain: { value: 1.0 },
     uReflSmear: { value: 0.35 }, uReflLod: { value: 0.25 },
     uSkyRefl: { value: new THREE.Vector3(...WATER_LOOK.skyRefl) },
@@ -468,6 +547,55 @@ function baseUniforms({ level, poolDepth = 0, maps = null, ocean, reflection = n
     ...riffleUniforms(poolDepth > 0 ? [] : RIFFLES),
   };
   return { common, uniforms };
+}
+
+// ------------------------------------------------------------------ 第 3 轮（night）：按镜头切换的水面方案
+// 内容按镜头切换（schemeOf(shot.id)），不按构建期开关；每次切换先把全部受控 uniform 复位到构建时的快照，再叠方案 →
+// 先渲 12、13 再渲白天镜头，与单独渲染逐像素一致。白天方案为空（第 2 轮原样）。
+//   moon（第七十六回"池中一轮水月"）：反射 pass 保留月盘（倒影里月轮清晰）；倒影天空不再压暗偏青（夜空本就暗，压了月影就没了）；
+//     细波减到 0.3（"微风细波"，月轮倒影碎成几片仍读得出圆）；解析月路（uMoonPath：包络 + 碎银闪点）取代大部分 GGX 直射高光。
+//   snow（第四十九、五十回雪后）：水色转冷、转暗，静水（波纹压到 1/4），倒影天空冷灰；uIce 薄冰（缺省 0，留给 snow 代理按需开）。
+export const WATER_SCHEMES = {
+  day: {},
+  moon: { waveMul: 0.3, uCalm: 0.5, uSkyRefl: [0.42, 0.45, 0.5], uMoonPath: 0.25, uMoonSig: 0.035, uGlitCell: 10, uDirSpec: 0.15, keepDisk: true },
+  snow: { waveMul: 0.22, uCalm: 0.85, uScatter: [0.0045, 0.0085, 0.011], uScatter2: [0.005, 0.008, 0.0115], uSkyRefl: [0.24, 0.26, 0.3], uIce: 0 },
+};
+const SCHEME_KEYS = ['uWaveAmp', 'uCalm', 'uSkyRefl', 'uScatter', 'uScatter2', 'uMoonPath', 'uMoonSig', 'uGlitCell', 'uDirSpec', 'uIce'];
+const SCHEMED = [];
+let schemeHooked = null;
+const snap = (v) => (v && v.clone ? v.clone() : v);
+function setU(u, v) {
+  if (Array.isArray(v)) u.value.fromArray(v);
+  else if (u.value && u.value.copy) u.value.copy(v);
+  else u.value = v;
+}
+/** 当前镜头的水面方案（'day' | 'snow' | 'moon'），供 night.js 等读取 */
+export const WATER_STATE = { scheme: 'day' };
+function attachScheme(engine, uniforms) {
+  if (!engine) return;
+  const base = {};
+  for (const k of SCHEME_KEYS) if (uniforms[k]) base[k] = snap(uniforms[k].value);
+  SCHEMED.push({ uniforms, base });
+  if (schemeHooked === engine || !engine.onShot) return;
+  schemeHooked = engine;
+  installNight(engine);
+  // 开发参数：?waterMoon=<JSON> / ?waterSnow=<JSON> 临时覆盖方案字段（例 {"uMoonPath":2,"waveMul":0.4}）
+  for (const [q, k] of [['waterMoon', 'moon'], ['waterSnow', 'snow']]) {
+    const v = engine.params?.get?.(q);
+    if (v) try { Object.assign(WATER_SCHEMES[k], JSON.parse(v)); } catch (e) { console.warn('[water] bad', q, e.message); }
+  }
+  engine.onShot((shot) => applyWaterScheme(schemeOf(shot.id)));
+}
+/** 把全部水面切到方案 sc（可逆：先复位快照） */
+export function applyWaterScheme(sc) {
+  const S = WATER_SCHEMES[sc] || WATER_SCHEMES.day;
+  WATER_STATE.scheme = sc;
+  REFL_OPTS.keepDisk = !!S.keepDisk;
+  for (const { uniforms: U, base } of SCHEMED) {
+    for (const k of Object.keys(base)) setU(U[k], base[k]);
+    for (const [k, v] of Object.entries(S)) if (U[k] && base[k] !== undefined) setU(U[k], v);
+    if (S.waveMul !== undefined) U.uWaveAmp.value.multiplyScalar(S.waveMul);
+  }
 }
 
 function pairMeshes(geo, uniforms, common) {
@@ -496,6 +624,7 @@ function pairMeshes(geo, uniforms, common) {
 export function createWaterSurface(engine, { geo, maps, ocean, reflection, level = 0, time, lotus = null }) {
   const { common, uniforms } = baseUniforms({ level, maps, ocean, reflection, time, engine, lotus });
   const { surface, absorb, material } = pairMeshes(geo, uniforms, common);
+  attachScheme(engine, uniforms);
   surface.frustumCulled = absorb.frustumCulled = false;
   reflection.hidden.push(surface, absorb);
   surface.onBeforeRender = (renderer, scene, camera) => {
@@ -562,6 +691,7 @@ export async function createPoolWater({ geometry, shape, level = 0, depth = 0.8,
   if (tint) { uniforms.uScatter.value.fromArray(tint); uniforms.uScatter2.value.fromArray(tint); }
   if (absorb) uniforms.uAbsorb.value.fromArray(absorb);
   const { surface, absorb: absorbMesh } = pairMeshes(geo, uniforms, common);
+  attachScheme(engine, uniforms);   // 第 3 轮：小水池同样按方案切换（快照取本池自己的参数）
   if (reflection) {
     // 池面投影太小（< 画面高度 6%）时不做反射 pass，倒影退回天空 IBL
     const _s = new THREE.Sphere(), _v = new THREE.Vector3();

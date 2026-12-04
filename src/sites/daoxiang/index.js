@@ -8,8 +8,7 @@
 //   · 几百株杏花（apricot 挂点）围着村子成片；柴门旁一株杏树，竹竿挑出酒幌"杏帘在望"。
 import * as THREE from 'three';
 import { heightAt, waterSDF, gardenSD } from '../../world/heightfield.js';
-import { chaiMen, hedgeFence, wellAndShadoof, wineBanner, placeM, earthPlatform } from './farm.js';
-import { spanOf, bays } from '../common.js';
+import { chaiMen, hedgeFence, wellAndShadoof, wineBanner, placeM } from './farm.js';
 import { linkGate } from '../gate/link.js';
 
 // 黄泥矮墙（局部，顺时针，柴门缺口在南面 x ∈ [-1.7, 1.7]）
@@ -32,15 +31,14 @@ export function buildDaoxiang(engine, S, out) {
   }
   linkGate(engine, S, [0, 15.8], { style: 'brick', width: 1.4, curb: false });   // 第 2 轮：柴门外土石小径接园路端点
   // ---------------------------------------------------------------- 数楹茅屋
-  // 第 2 轮（sites）：茅屋台基改为毛石台帮 + 夯土台面（earthPlatform），不再用青石阶条；
+  // 第 2 轮（sites）：茅屋台基改为毛石台帮 + 夯土台面（r2 earthPlatform → r3 platform 'mud'），不再用青石阶条；
   // 门窗用 arch 的本色木槅扇（茅草屋面 / painting 'wood' 时 arch 默认 lattice 'wood'，"不施朱粉"的村居）。
   const farm = { painting: 'wood', columnColor: 'wood', lattice: 'wood', woodColor: 'wood', tiles: 'thatch', porch: 0, plaque: false, beasts: 0, platform: { height: 0, steps: 'none' } };
-  const house = (lx, lz, face, spec, h, o = {}) => {
-    const g = S.hall(lx, lz, face, { ...farm, ...spec }, { ...o, y: S.top + h });
-    const W = g.userData.footprint?.w ?? spanOf(bays(spec.n, spec.bw));
-    earthPlatform(kit, g, W / 2 + 0.55, spec.depth / 2 + 0.55, h, { steps: Math.min(2.2, spec.bw * 0.7) });
-    return g;
-  };
+  // 第 3 轮（sites）：毛石台帮 + 夯土台面改由 arch-cn 的 platform.material 'mud' 直接生成（不再外挂 earthPlatform）
+  const house = (lx, lz, face, spec, h, o = {}) => S.hall(lx, lz, face, {
+    ...farm, ...spec, platformExtra: 0.55,
+    platform: { height: h, material: 'mud', steps: [{ side: 'front', width: Math.min(2.2, spec.bw * 0.7) }], yWorld: S.top },
+  }, { ...o, y: S.top });
   house(-1, -10.5, 'S', { n: 5, bw: 3.2, depth: 6.2, columnHeight: 3.0, roof: 'xieshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.4, { name: '稻香村茅屋' });
   house(12.6, 3.5, 'S', { n: 3, bw: 3.0, depth: 5.2, columnHeight: 2.8, roof: 'xuanshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.32);
   house(-14, 1.5, 'E', { n: 3, bw: 2.9, depth: 5.0, columnHeight: 2.7, roof: 'yingshan', doors: { front: 'mixed', back: 'wall', sides: 'wall' } }, 0.28);
@@ -87,13 +85,16 @@ export function buildDaoxiang(engine, S, out) {
   for (let z = 21; z <= 47; z += 6.6) {
     for (const s of [-1, 1]) {
       for (let k = 0; k < 4; k++) {
-        const w = R.range(6.2, 7.4), d = R.range(5.2, 6.0);
+        // 第 3 轮 sites：畦块改为规整格网，田埂统一 0.5–0.6 m（原随机宽深 + ±4° 偏转，相邻畦之间时有 0.3 m 的碎缝）；
+        // 随机数照常取用，保持其后林带、点景树的随机序列不变
+        R.range(6.2, 7.4); R.range(5.2, 6.0);
+        const w = 7.4, d = 6.0;
         const x = s * (6.2 + k * 7.9 + w / 2 - 3.2);
         if (s > 0 && x > 24 && z > 30) continue;                        // 镜头 6 机位脚下留空
         if (!free(x, z, 3) || !free(x - w / 2, z, 2) || !free(x + w / 2, z, 2)) continue;
         // 近村、近路种菜，远处是稻
         const kind = (k === 0 || (z < 26 && k < 2)) ? 'veg' : (R.chance(0.15) ? 'flower' : 'rice');
-        S.slot('field', x, z, { size: [w, d], kind, tag: 'field', face: R.range(-4, 4), y: ground(x, z) });
+        S.slot('field', x, z, { size: [w, d], kind, tag: 'field', face: R.range(-4, 4) * 0.2, y: ground(x, z) });
         S.clear(x - w / 2, z - d / 2, x + w / 2, z + d / 2);
         fields.push([x, z, w, d]);
         st.field++;
@@ -105,13 +106,14 @@ export function buildDaoxiang(engine, S, out) {
   // "下面分畦列亩，佳蔬菜花，漫然无际"：再铺一片稻畦菜畦（坡上自成台田），井边、机位 10 m 内留空。
   for (let z = -7; z <= 22; z += 5.9) {
     for (let x = 28.5; x <= 43; x += 7.2) {
-      const w = R.range(5.6, 6.8), d = R.range(4.6, 5.4);
-      const fx = x + R.range(-0.4, 0.4), fz = z + R.range(-0.3, 0.3);
+      R.range(5.6, 6.8); R.range(4.6, 5.4); R.range(-0.4, 0.4); R.range(-0.3, 0.3);   // r3：同上，规整格网、田埂 0.5 m
+      const w = 6.7, d = 5.4;
+      const fx = x, fz = z;
       if (Math.hypot(fx - 25, fz - 12.5) < 6.2) continue;                 // 井台、桔槔
       if (Math.hypot(fx - 34, fz - 30) < 10.5) continue;                   // 镜头 6 机位脚下
       if (!free(fx, fz, 3) || !free(fx - w / 2, fz, 2) || !free(fx + w / 2, fz, 2)) continue;
       const kind = fz > 14 ? 'veg' : (R.chance(0.2) ? 'flower' : (R.chance(0.45) ? 'veg' : 'rice'));
-      S.slot('field', fx, fz, { size: [w, d], kind, tag: 'field', face: R.range(-5, 5), y: ground(fx, fz) });
+      S.slot('field', fx, fz, { size: [w, d], kind, tag: 'field', face: R.range(-5, 5) * 0.2, y: ground(fx, fz) });
       S.clear(fx - w / 2, fz - d / 2, fx + w / 2, fz + d / 2);
       fields.push([fx, fz, w, d]);
       st.field++;

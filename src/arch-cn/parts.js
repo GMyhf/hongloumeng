@@ -13,12 +13,15 @@ export const swatchUV = (name, inset = 4) => { const r = atlasRect('swatch', nam
 /**
  * 矩形台基。x0..x1, z0..z1（局部），高 h。
  * @param {Kit} kit
- * @param {object} o { x0,x1,z0,z1,h, material:'marble'|'bluestone'|'brick', balustrade:bool, steps:[{side,at,width,n}], detail, lod,
- *   sumeru: bool（须弥座；默认 汉白玉且 h ≥ 0.9 时启用） }
+ * @param {object} o { x0,x1,z0,z1,h, material:'marble'|'bluestone'|'brick'|'tiger'|'mud', balustrade:bool, steps:[{side,at,width,n}], detail, lod,
+ *   sumeru: bool（须弥座；默认 汉白玉且 h ≥ 0.9 时启用）, yWorld（台基底面世界高；'mud' 台面返潮带用） }
+ *   第 3 轮（大观园 sites）：'tiger' 虎皮石台帮 + 青石阶条压面（园墙下碱同一做法）；'mud' 毛石台帮 + 夯土（黄泥）台面 +
+ *   毛石踏步（稻香村、芦雪庵"茅檐土壁"的村居；取代 daoxiang/farm.js 外挂的 earthPlatform）。两者都不做栏杆、须弥座。
  * @returns {object} { top: h, openings }
  */
 export function platform(kit, o) {
   const { x0, x1, z0, z1, h } = o;
+  if (o.material === 'tiger' || o.material === 'mud') return rusticPlatform(kit, o);
   const det = o.detail ?? 1, far = o.lod === 'far' || det < 0.42;
   const matKey = o.material === 'marble' ? 'marble' : 'bluestone';
   const bodyKey = o.material === 'brick' ? 'brick' : matKey;
@@ -79,6 +82,58 @@ export function platform(kit, o) {
         balustrade(kit, [P(ta), P(tb)], { matKey, detail: o.detail, lod: o.lod, endPosts: true });
       }
     }
+  }
+  return { top: h, openings };
+}
+
+/**
+ * 第 3 轮（大观园 sites）：村野台基。'tiger' = 虎皮石台帮（乱石）+ 青石阶条；'mud' = 毛石台帮 + 夯土台面 + 毛石踏步。
+ * 台帮自地下 0.4 m 砌起，四角各一块略凸出的大毛石（角石）打破直棱；踏步为两三级错位的毛石块（不出垂带）。
+ */
+function rusticPlatform(kit, o) {
+  const { x0, x1, z0, z1, h } = o;
+  const mud = o.material === 'mud';
+  const far = o.lod === 'far' || (o.detail ?? 1) < 0.42;
+  const st = kit.mb('tiger');
+  const topH = mud ? 0.09 : Math.min(0.16, h * 0.3);   // 夯土面层 / 青石阶条厚
+  box(st, [x0, -0.4, z0], [x1, h - topH + 0.03, z1], { aux: [0.25, 0.35, 0.4, 0], faces: { top: false, bottom: false } });
+  if (!far && h > 0.15) {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const xa = sx > 0 ? x1 - 0.5 : x0 - 0.05, xb = sx > 0 ? x1 + 0.05 : x0 + 0.5;
+      const za = sz > 0 ? z1 - 0.5 : z0 - 0.05, zb = sz > 0 ? z1 + 0.05 : z0 + 0.5;
+      box(st, [xa, -0.2, za], [xb, Math.max(0.05, h - topH - 0.04), zb], { aux: [0.3, 0.4, 0.5, 0] });
+    }
+  }
+  if (mud) {
+    box(kit.mb('mud'), [x0 - 0.02, h - topH, z0 - 0.02], [x1 + 0.02, h, z1 + 0.02], { aux: [0.35, 0, (o.yWorld ?? 0) + h - topH, 0], faces: { bottom: false } });
+  } else {
+    // 青石阶条压面一圈 + 方砖室外地面（同 platform 的常规做法）
+    const stone = kit.mb('bluestone');
+    const edgeW = Math.min(0.4, (x1 - x0) * 0.1), capAux = [0.05, 0.9, 0.2, 5.0 + 0.12];
+    box(stone, [x0, h - topH, z0], [x1, h, z0 + edgeW], { aux: capAux, faces: { bottom: false } });
+    box(stone, [x0, h - topH, z1 - edgeW], [x1, h, z1], { aux: capAux, faces: { bottom: false } });
+    box(stone, [x0, h - topH, z0 + edgeW], [x0 + edgeW, h, z1 - edgeW], { aux: capAux, faces: { bottom: false, front: false, back: false } });
+    box(stone, [x1 - edgeW, h - topH, z0 + edgeW], [x1, h, z1 - edgeW], { aux: capAux, faces: { bottom: false, front: false, back: false } });
+    kit.mb('paving').quad([x0 + edgeW, h - 0.005, z1 - edgeW], [x1 - edgeW, h - 0.005, z1 - edgeW], [x1 - edgeW, h - 0.005, z0 + edgeW], [x0 + edgeW, h - 0.005, z0 + edgeW], null, [0, 0, 0, 0]);
+  }
+  // 毛石踏步：在"正面朝 +z"的系里造再转到对应边（同 steps()）
+  const openings = [];
+  for (const sp of o.steps || []) {
+    const side = sp.side || 'front', at = sp.at ?? 0, w = sp.width ?? 1.6;
+    const m = new THREE.Matrix4();
+    let c;
+    if (side === 'front') { c = (x0 + x1) / 2 + at; m.makeTranslation(c, 0, z1); }
+    else if (side === 'back') { c = (x0 + x1) / 2 + at; m.makeRotationY(PI).setPosition(c, 0, z0); }
+    else if (side === 'right') { c = (z0 + z1) / 2 + at; m.makeRotationY(PI / 2).setPosition(x1, 0, c); }
+    else { c = (z0 + z1) / 2 + at; m.makeRotationY(-PI / 2).setPosition(x0, 0, c); }
+    const n = Math.max(2, Math.round(h / 0.16)), rise = h / n;
+    st.push(); st.apply(m);
+    for (let i = 0; i < n - 1; i++) {
+      const y1 = h - (i + 1) * rise, jw = i % 2 ? 0.08 : -0.06;
+      box(st, [-w / 2 + jw, -0.25, i * 0.34 - 0.02], [w / 2 + jw, y1, i * 0.34 + 0.36], { aux: [0.3, 0.45, 0.6, 0] });
+    }
+    st.pop();
+    openings.push({ side, c, w });
   }
   return { top: h, openings };
 }

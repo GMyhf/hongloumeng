@@ -530,3 +530,21 @@ export function bambooRail(X, pts, o = {}) {
     }
   }
 }
+
+/**
+ * 第 3 轮 sites：挑灯竹竿（月夜灯位）。世界点 base [x, 地面 y, z] 立一根竹竿（高 h），顶上向 dir（罗盘角）挑出一根短横竹，
+ * 端头推一个 slots.lantern { kind:'horn' }（props 消费；pos.y = 吊钩 − 0.55，同 arch-cn 檐下灯位约定）。
+ * 第七十五、七十六回中秋夜"秉着风烛"、凹晶馆"上下争辉"——池边几点暖灯，镜头 13 的月夜才有暖光。
+ */
+export function lanternPole(X, engine, base, dir, o = {}) {
+  const mb = X.mb('bamboo');
+  const h = o.height ?? 2.7, arm = o.arm ?? 0.7;
+  const r = (dir * Math.PI) / 180, dx = Math.sin(r), dz = -Math.cos(r);
+  const [x, y, z] = base;
+  tube(mb, [x, y - 0.35, z], [x, y + h, z], 0.045, 6);
+  const tip = [x + dx * arm, y + h - 0.12, z + dz * arm];
+  tube(mb, [x - dx * 0.08, y + h - 0.12, z - dz * 0.08], tip, 0.028, 5);
+  tube(mb, [x, y + h - 0.55, z], [x + dx * arm * 0.55, y + h - 0.14, z + dz * arm * 0.55], 0.02, 4);   // 斜撑
+  (engine.slots.lantern ||= []).push({ pos: [tip[0], tip[1] - 0.04 - 0.55, tip[2]], facing: dir, kind: o.kind || 'horn', tag: o.tag || '挑灯', site: o.site });
+  engine.footprints?.addCircle?.(x, z, 0.3, 'lantern-pole');
+}

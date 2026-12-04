@@ -70,7 +70,7 @@ export async function buildXiaoxiang(engine, S) {
 
   // ------------------------------------------------------------ 入门便是曲折游廊（沿西侧折向正房西山）
   const corPts = [[-2.4, ZF - 1.4], [-7.5, ZF - 1.4], [-7.5, 12.5], [-12.5, 8.5], [-12.5, zFront - 1.6], [-mHW - 0.1, zFront - 1.6]];
-  S.corridor(corPts, { width: 2.2, height: 2.6, bay: 2.8, columnColor: 'green', seats: 'outer', guaLuoPattern: 'bujin' });
+  ARCH.publishSlots(S.engine, S.corridor(corPts, { width: 2.2, height: 2.6, bay: 2.8, columnColor: 'green', seats: 'outer', guaLuoPattern: 'bujin' }));   // r3：发布廊下灯位
 
   // ------------------------------------------------------------ 阶下石子漫成甬路（院门 → 阶下，略曲）
   const pathPts = [[0, ZF - 1.2], [0.7, 14.5], [-0.5, 10.5], [0.6, 6.5], [0, zFront + 0.9]];

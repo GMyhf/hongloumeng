@@ -82,8 +82,9 @@ export function buildXingqinSite(engine) {
   for (const s of [-1, 1]) {
     const l = lodAt(engine, S, s * 40, 20, 25);
     const P = [[s * 11.6, FW - 2.0], [s * 42.4, FW - 2.0], [s * 42.4, 3.0], [s * 18.6, 3.0]].map(([lx, lz]) => { const [x, z] = S.w(lx, lz); return [x, Y, z]; });
-    const g = ARCH.buildCorridor(P, { ...corrOpts(l), name: s > 0 ? '东抄手廊' : '西抄手廊' });
+    const g = ARCH.buildCorridor(P, { ...corrOpts(l), name: s > 0 ? '东抄手廊' : '西抄手廊', lanternKind: 'palace' });
     ARCH.footprintTo(engine, g);
+    ARCH.publishSlots(engine, g);   // r3：抄手廊下宫灯（行宫）
     out.groups.push(g);
     LOG.push(`${g.name} ${Math.round(g.userData.triangles / 1e3)}k`);
   }
@@ -129,6 +130,7 @@ export function buildXingqinSite(engine) {
 
   // ---------------------------------------------------------------- 后院：高台上的大观楼 + 东西飞楼 + 复道
   const TZ = -28, TH = 3.0;
+  const FUDAO_GAP = 3.1;                            // r3：复道宽 2.6 + 两侧柱径余量
   const FX = 35, FZ = -21;                          // 东西飞楼中心                         // 大观楼高台中心、台高
   let dgl, fly = {};
   {
@@ -142,6 +144,8 @@ export function buildXingqinSite(engine) {
     dgl = ARCH.buildTower({
       storeys: 3, bays: bays(5, 4.6), depth: 11.5, roof: 'xieshan', tiles: 'yellow', dougong: 'wucai', painting: 'hexi',
       platform: { height: 0.45, material: 'marble', steps: 'front' }, plaque: true, balcony: { pattern: 'wan', frame: 'red', lattice: 'green' },
+      // 第 3 轮：二层平坐栏杆在两山开口，东西复道直接接上阳台（复道中线在楼心南 1.0 m）
+      balconyGap: [{ side: 'right', at: 1.0, width: FUDAO_GAP }, { side: 'left', at: 1.0, width: FUDAO_GAP }],
       rng: S.rng('daguanlou'), detail: l.detail, lod: l.lod,
     });
     put(dgl, 0, TZ, 'S', { y: Y + TH, slots: true, text: '大观楼', name: '大观楼', kind: 'tower' });
@@ -151,7 +155,9 @@ export function buildXingqinSite(engine) {
     const l = lodAt(engine, S, s * FX, FZ, 12);
     const g = ARCH.buildTower({
       storeys: 2, bays: bays(3, 4.2), depth: 9.4, roof: 'xieshan', tiles: 'yellow', dougong: 'sandou', painting: 'hexi',
-      platform: { height: 1.1, material: 'marble', steps: 'front' }, plaque: true, rng: S.rng('feilou'), detail: l.detail, lod: l.lod,
+      platform: { height: 1.1, material: 'marble', steps: 'front' }, plaque: true,
+      balconyGap: { side: s > 0 ? 'left' : 'right', at: 1.6, width: FUDAO_GAP },   // r3：朝大观楼一山开口接复道（复道中线在楼心南 1.6 m）
+      rng: S.rng('feilou'), detail: l.detail, lod: l.lod,
     });
     put(g, s * FX, FZ, 'S', { slots: true, text: name, name, kind: 'tower' });
     fly[s] = g;
@@ -163,9 +169,9 @@ export function buildXingqinSite(engine) {
     for (const s of [1, -1]) {
       const g = fly[s];
       const yF = Y + g.userData.floors[1] - fh;
-      // 端头：平坐栏杆在底层面阔外 0.12 m（buildTower balcony.out），复道首末柱退到栏杆外 0.55 m，
-      // 廊基压面石只伸到栏杆外皮（不再插进栏杆）；栏杆开口需 arch 的 balcony 缺口参数（见第 2 轮报告）
-      const x0 = (dgl.userData.footprint.w ?? 20) / 2 + 0.12 + 0.55, x1 = FX - (g.userData.footprint.w ?? 12) / 2 - 0.12 - 0.55;
+      // 端头：平坐栏杆在底层面阔外 0.12 m（buildTower balcony.out）。第 3 轮起栏杆在复道处开口（balconyGap），
+      // 复道首末端直抵平坐外沿（原退到栏杆外 0.55 m），廊面与楼面同高、真正接上阳台
+      const x0 = (dgl.userData.footprint.w ?? 20) / 2 + 0.12, x1 = FX - (g.userData.footprint.w ?? 12) / 2 - 0.12;
       const xm = (x0 + x1) / 2;
       const loc = [[s * x0, TZ + 1.0, yD], [s * (xm - 1), TZ + 1.0, yD + (yF - yD) * 0.35], [s * (xm + 1), FZ + 1.6, yD + (yF - yD) * 0.65], [s * x1, FZ + 1.6, yF]];
       const P = loc.map(([lx, lz, y]) => { const [x, z] = S.w(lx, lz); return [x, y, z]; });

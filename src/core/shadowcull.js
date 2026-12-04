@@ -189,6 +189,13 @@ function proxyFor(o, c, bufs) {
   p.geometry = geo; p.material = o.material; p.userData.__shSrc = o;
   p.instanceMatrix = bufs.m; p.instanceColor = bufs.c;
   p.count = n;
+  // perf r3（确定性）：代理按（源网格, 级联）复用，实例每次都换；three 只在 boundingSphere 为 null 时算一次并永久缓存，
+  // 阴影通道用它做视锥剔除——原来停在页面第一次阴影渲染的实例上，排在别的镜头之后渲染时 flora 的影子会被错剔
+  // （镜头 13 单渲与 --shot all 差 4 像素、镜头 1 在 12 之后差 2 像素）。这里直接给出本次实例的包围（逐实例球的外包盒），不另遍历。
+  // 换了几何（模块给的粗一级 LOD、顶点聚类低模）外包可能略大于原几何：交给 three 按实际几何重算。
+  if (geo !== o.geometry) p.boundingSphere = null;
+  else { if (!p.boundingSphere) p.boundingSphere = new THREE.Sphere(); if (!bufs.box.isEmpty()) bufs.box.getBoundingSphere(p.boundingSphere); else p.boundingSphere.set(_bp.set(0, 0, 0), 0); }
+  p.boundingBox = null;
   p.castShadow = true; p.receiveShadow = o.receiveShadow; p.frustumCulled = true;
   p.customDepthMaterial = o.customDepthMaterial; p.customDistanceMaterial = o.customDistanceMaterial;
   p.onBeforeShadow = o.onBeforeShadow; p.onAfterShadow = o.onAfterShadow;
@@ -196,6 +203,7 @@ function proxyFor(o, c, bufs) {
   return p;
 }
 
+const _bp = new THREE.Vector3();
 const _bufCache = new Map(); // 源 instanceMatrix → [每级联 {m, c, n, cap}]
 function cascadeBuffers(o, cascades) {
   const src = o.instanceMatrix, n = o.count;
@@ -206,7 +214,7 @@ function cascadeBuffers(o, cascades) {
     ent = { cap, hasColor: !!o.instanceColor, per: cascades.map(() => ({
       m: new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16).setUsage(THREE.DynamicDrawUsage),
       c: o.instanceColor ? new THREE.InstancedBufferAttribute(new Float32Array(cap * o.instanceColor.itemSize), o.instanceColor.itemSize).setUsage(THREE.DynamicDrawUsage) : null,
-      n: 0, sSum: 0,
+      n: 0, sSum: 0, box: new THREE.Box3(),
     })) };
     _bufCache.set(src, ent);
   }
@@ -215,7 +223,7 @@ function cascadeBuffers(o, cascades) {
   if (g.boundingSphere === null) g.computeBoundingSphere();
   const gs = g.boundingSphere, a = src.array, col = o.instanceColor;
   const S = SHADOW_CULL, d = S.sunDir, dy = Math.max(0.05, d.y);
-  for (const b of ent.per) { b.n = 0; b.sSum = 0; }
+  for (const b of ent.per) { b.n = 0; b.sSum = 0; b.box.makeEmpty(); }
   for (let i = 0; i < n; i++) {
     _bm.fromArray(a, i * 16);
     const e = _bm.elements;
@@ -238,6 +246,7 @@ function cascadeBuffers(o, cascades) {
       b.m.array.set(a.subarray(i * 16, i * 16 + 16), b.n * 16);
       if (col) { const sz = col.itemSize; for (let j = 0; j < sz; j++) b.c.array[b.n * sz + j] = col.array[i * sz + j]; }
       b.n++; b.sSum += r / gs.radius;
+      b.box.expandByPoint(_bp.set(cx - r, cy - r, cz - r)).expandByPoint(_bp.set(cx + r, cy + r, cz + r));
     }
   }
   for (const b of ent.per) { if (b.n) { b.m.needsUpdate = true; if (b.c) b.c.needsUpdate = true; } }

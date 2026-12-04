@@ -50,6 +50,7 @@ export function buildDicui(engine, out) {
     const cor = ARCH.buildCorridor(pts, { width: 2.1, height: 2.5, bay: 2.6, tiles: 'grey', painting: 'suzhi', columnColor: 'red', seats: 'both', back: true, floorH: 0.3, ends: true, rng: engine.rng('dicui-cor' + brg), detail: det, lod });
     cor.name = '滴翠亭游廊';
     ARCH.footprintTo(engine, cor);
+    ARCH.publishSlots(engine, cor);   // r3 sites：廊下灯位（每 3 间一盏羊角灯）
     out.groups.push(cor);
     // 廊下石墩（每段一条整石基，自池底到廊基）
     for (let i = 0; i < pts.length - 1; i++) {

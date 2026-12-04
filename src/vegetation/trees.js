@@ -287,13 +287,16 @@ export function buildTree(species, seed, opts = {}) {
         const side = rotAxis(perp(up), up, rngC.random() * Math.PI * 2);
         const sz = c.r * rngC.range(1.35, 1.85) * sizeK * (S.needles ? 0.8 : 1);
         const o = v3.mad(v3.mad(c.p, up, -sz * (S.needles ? 0.6 : 0.45)), [rngC.range(-1, 1), rngC.range(-0.5, 0.5), rngC.range(-1, 1)], c.r * 0.25);
-        const rect = cellRect(S.leafCells[Math.floor(rngC.random() * S.leafCells.length)], GRID, 0.0);
+        let rect = cellRect(S.leafCells[Math.floor(rngC.random() * S.leafCells.length)], GRID, 0.0);
+        // 第 4 轮（同 pine.js TOPCUT）：白皮松借用油松针叶格，格上 30% 空白、上邻柏叶密实面——裁掉，免得 mip 渗色成暗色碎片
+        const cut = S.needles ? 0.3 : 0;
+        if (cut) rect = [rect[0] + 0.03 / GRID, rect[1] + cut / GRID, rect[2] - 0.03 / GRID, rect[3]];
         const ao0 = depthAO(c.p);
         // lumpy lighting: each foliage cluster shades like a small sphere (lit top, dark underside)
         const lumpN = (p) => v3.norm(v3.add(v3.sub(p, c.p), v3.mul(bn, c.r * 0.35)));
-        addCard(gb, o, up, side, sz * 0.92, sz, rect,
+        addCard(gb, o, up, side, sz * 0.92 * (cut ? 0.94 : 1), sz * (1 - cut), rect,
           (p) => v3.norm(v3.add(v3.add(v3.mul(bentAt(p), 0.6), v3.mul(lumpN(p), 0.65)), v3.mul(up, 0.1))),
-          (p, t) => { const ln = lumpN(p); const lo = smoothstep(-0.7, 0.6, ln[1] * 0.8 + v3.dot(ln, bn) * 0.4); return [clamp(ao0 * (0.5 + 0.55 * lo) * (0.8 + 0.25 * t), 0.06, 1), t * smoothstep(0.3, 0.9, ao0) * lo, c.rnd, sway(p)]; },
+          (p, t) => { t *= 1 - cut; const ln = lumpN(p); const lo = smoothstep(-0.7, 0.6, ln[1] * 0.8 + v3.dot(ln, bn) * 0.4); return [clamp(ao0 * (0.5 + 0.55 * lo) * (0.8 + 0.25 * t), 0.06, 1), t * smoothstep(0.3, 0.9, ao0) * lo, c.rnd, sway(p)]; },
           rngC.range(0.0, 0.18), rngC.chance(0.5));
       }
     }

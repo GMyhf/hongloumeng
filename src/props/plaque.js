@@ -9,6 +9,8 @@
 //   · 竖写：slot.vertical = true，或 size 高 > 宽 时自动竖写；图集格可横跨 1–4 列（长联用长格，字不挤）。
 //   · 对联：slot.kind = 'couplet'，{ pos: 柱轴上对联中心, facing, size: [宽(弧弦), 高], wrapR: 柱半径, text, style }；
 //     wrapR 缺省时做平板对联（贴墙 / 贴方柱）。文字里的标点自动去掉（逗号处留半字空）。
+//   · 第 3 轮：style 'pearl' = 黑漆嵌蚌（螺钿）：黑漆地，字为乳白带虹彩的蚌片拼嵌（片与片之间细缝），
+//     平嵌无浮雕；侧沿黑漆不贴金。依据第三十八回藕香榭"柱上挂的黑漆嵌蚌的对子"。
 //   · 石刻：slot.kind = 'stone' 不在这里画，见 buildStoneInscriptions（阴刻填朱，透明贴花，1 个 draw call）。
 //   const P = buildPlaques(slots)  → { group, count, tris, texts }
 //   const T = buildStoneInscriptions(slots) → { group, count, tris }
@@ -41,11 +43,56 @@ const CW = 512, CH = 160, COLS = 4, ROWS = 12, AS = 2048;
 // 图集底部（字格以下的 128 px）放两条边框纹带：每条 2048 × 64
 const BH = 64, BAND_DRAGON = ROWS * CH, BAND_FRET = ROWS * CH + BH;
 
+/**
+ * 螺钿字：在离屏小画布上写字（乳白底 + 粉 / 绿 / 蓝的虹彩斑 + 蚌片拼缝），再贴回图集。
+ * ctx 已平移到字心、并按需缩放 / 旋转；F = 字号（与调用处 fillText 的字号相同）。
+ */
+let _pearlCv = null;
+function pearlGlyph(ctx, ch, F, seed) {
+  const N = 192;
+  const cv = (_pearlCv ||= document.createElement('canvas'));
+  cv.width = N; cv.height = N;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, N, N);
+  c.font = `bold ${Math.round(N * 0.82)}px ${FONT}`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const g = c.createLinearGradient(0, 0, N, N);
+  g.addColorStop(0, '#efeae0'); g.addColorStop(0.3, '#e3ecec'); g.addColorStop(0.55, '#f0e2e6');
+  g.addColorStop(0.8, '#e5eedf'); g.addColorStop(1, '#ebe6dc');
+  c.fillStyle = g;
+  c.fillText(ch, N / 2, N / 2);
+  c.globalCompositeOperation = 'source-atop';
+  let h = (seed * 7919 + 17) % 233280;
+  const rnd = () => { h = (h * 9301 + 49297) % 233280; return h / 233280; };
+  // 虹彩斑：不同蚌片的底色略异
+  const tints = ['rgba(246,196,214,0.45)', 'rgba(190,236,214,0.45)', 'rgba(196,214,246,0.5)', 'rgba(250,240,205,0.4)'];
+  for (let i = 0; i < 14; i++) {
+    c.fillStyle = tints[i % tints.length];
+    c.beginPath();
+    c.ellipse(rnd() * N, rnd() * N, 10 + rnd() * 26, 6 + rnd() * 16, rnd() * 3.14, 0, Math.PI * 2);
+    c.fill();
+  }
+  // 蚌片拼缝：几道折线
+  c.strokeStyle = 'rgba(30,26,22,0.55)'; c.lineWidth = 1.6;
+  for (let i = 0; i < 7; i++) {
+    c.beginPath();
+    let x = rnd() * N, y = rnd() * N;
+    c.moveTo(x, y);
+    for (let k = 0; k < 3; k++) { x += (rnd() - 0.5) * 70; y += (rnd() - 0.5) * 70; c.lineTo(x, y); }
+    c.stroke();
+  }
+  c.globalCompositeOperation = 'source-over';
+  // 嵌口：字外一圈极细的暗缝（平嵌，无投影）
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillText(ch, 0.8, 1.0);
+  ctx.drawImage(cv, -F * (N / 2) / (N * 0.82), -F * (N / 2) / (N * 0.82), F / 0.82, F / 0.82);
+}
+
 function drawCell(ctx, x0, y0, text, style, seed) {
   const blue = style === 'blue';
   // 地：蓝（青金）或黑漆，带细微刷纹
   const g = ctx.createLinearGradient(x0, y0, x0, y0 + CH);
-  if (blue) { g.addColorStop(0, '#152c5e'); g.addColorStop(1, '#0f2350'); } else { g.addColorStop(0, '#1a1714'); g.addColorStop(1, '#100e0c'); }
+  if (blue) { g.addColorStop(0, '#152c5e'); g.addColorStop(1, '#0f2350'); } else if (style === 'pearl') { g.addColorStop(0, '#0e0c0b'); g.addColorStop(1, '#080706'); } else { g.addColorStop(0, '#1a1714'); g.addColorStop(1, '#100e0c'); }
   ctx.fillStyle = g;
   ctx.fillRect(x0, y0, CW, CH);
   let h = seed * 9301 + 49297;
@@ -69,6 +116,7 @@ function drawCell(ctx, x0, y0, text, style, seed) {
   const xs = x0 + (CW - total) / 2 + cell / 2;
   for (let i = 0; i < n; i++) {
     const cx = xs + i * cell, cy = y0 + CH / 2 + fs * 0.03;
+    if (style === 'pearl') { ctx.save(); ctx.translate(cx, cy); pearlGlyph(ctx, chars[i], fs, seed * 31 + i); ctx.restore(); continue; }
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillText(chars[i], cx + 2.5, cy + 3);
     const gg = ctx.createLinearGradient(cx, cy - fs / 2, cx, cy + fs / 2);
@@ -85,7 +133,7 @@ function drawCell(ctx, x0, y0, text, style, seed) {
 function drawVCell(ctx, x0, y0, cw, text, style, seed, len, wid) {
   const blue = style === 'blue';
   const g = ctx.createLinearGradient(x0, y0, x0, y0 + CH);
-  if (blue) { g.addColorStop(0, '#152c5e'); g.addColorStop(1, '#0f2350'); } else { g.addColorStop(0, '#16130f'); g.addColorStop(1, '#0e0c0a'); }
+  if (blue) { g.addColorStop(0, '#152c5e'); g.addColorStop(1, '#0f2350'); } else if (style === 'pearl') { g.addColorStop(0, '#0d0b0a'); g.addColorStop(1, '#070605'); } else { g.addColorStop(0, '#16130f'); g.addColorStop(1, '#0e0c0a'); }
   ctx.fillStyle = g;
   ctx.fillRect(x0, y0, cw, CH);
   let h = seed * 9301 + 49297;
@@ -94,8 +142,8 @@ function drawVCell(ctx, x0, y0, cw, text, style, seed, len, wid) {
   for (let i = 0; i < 70; i++) { ctx.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; ctx.fillRect(x0 + rnd() * cw, y0 + rnd() * CH, 30 + rnd() * 160, 1); }
   ctx.globalAlpha = 1;
   // 金线边（四周一圈细线）
-  const gold = goldGrad(ctx, y0, y0 + CH);
-  ctx.strokeStyle = gold; ctx.lineWidth = 5;
+  const gold = style === 'pearl' ? 'rgba(214,210,200,0.75)' : goldGrad(ctx, y0, y0 + CH);   // 嵌蚌联：边线也是蚌片细线
+  ctx.strokeStyle = gold; ctx.lineWidth = style === 'pearl' ? 3 : 5;
   ctx.strokeRect(x0 + 7, y0 + 7, cw - 14, CH - 14);
   // 字：标点处留半字空
   const toks = [];
@@ -121,6 +169,7 @@ function drawVCell(ctx, x0, y0, cw, text, style, seed, len, wid) {
     ctx.rotate(-Math.PI / 2);
     // 旋转后：字的 x（右）→ 板宽方向（canvas -y），字的 y（下）→ 板长方向（canvas +x）
     ctx.scale((gsz * pxW) / F, (gsz * pxL) / F);
+    if (style === 'pearl') { pearlGlyph(ctx, toks[i].ch, F, seed * 31 + i); ctx.restore(); continue; }
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillText(toks[i].ch, 2.5, 3);
     const gg = ctx.createLinearGradient(0, -F / 2, 0, F / 2);
@@ -243,12 +292,21 @@ function fieldMaterial(tex) {
   return proceduralMaterial({
     name: 'props-plaque-field',
     params: { color: 0xffffff, map: tex, roughness: 0.45, metalness: 0 },
+    // 螺钿（style 'pearl'）：乳白字面（线性 min(rgb) > 0.45，金字、色地都到不了）——随视角泛粉绿蓝虹彩、更光滑
     color: /* glsl */ `
       diffuseColor.a = 1.0;
+      float pearl = smoothstep(0.42, 0.6, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+      if (pearl > 0.0) {
+        float ndv = clamp(dot(cgN, cgV), 0.0, 1.0);
+        float ph = ndv * 3.2 + cgVnoise3(cgP * 37.0) * 1.6;
+        vec3 irid = 0.86 + 0.16 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + ph));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * irid, pearl);
+      }
     `,
     roughness: /* glsl */ `
       float gold = smoothstep(0.08, 0.2, diffuseColor.r - diffuseColor.b);
-      roughnessFactor = mix(0.38, 0.32, gold);
+      float pearlR = smoothstep(0.42, 0.6, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+      roughnessFactor = mix(mix(0.38, 0.32, gold), 0.2, pearlR);
     `,
     metalness: /* glsl */ `
       float goldM = smoothstep(0.08, 0.2, diffuseColor.r - diffuseColor.b);
@@ -344,7 +402,8 @@ export function buildPlaques(slots) {
       // ---------------- 对联：抱柱弧板（wrapR）或平板，厚 1.5 cm，侧边贴金
       const oh = h / 2;
       const R = s.wrapR;
-      Fr.set({ col: [0.8, 0.52, 0.17], z: 0.32, w: 1, ao: 1, cav: 0, edge: 0.5 });
+      if (style === 'pearl') Fr.set({ col: C.black, z: 0.25, w: 0, ao: 1, cav: 0, edge: 0.5 });   // 黑漆侧沿
+      else Fr.set({ col: [0.8, 0.52, 0.17], z: 0.32, w: 1, ao: 1, cav: 0, edge: 0.5 });
       if (R) {
         const rr = R + 0.015, half = Math.asin(Math.min(0.97, w / 2 / rr));
         const K = 6;

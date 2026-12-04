@@ -172,6 +172,10 @@ export function buildPine(seed, style = 'old') {
       });
     }
   }
+  // 第 4 轮：针叶束只画在图集格的下 ~70%（束根在格底，针梢最高到格高 0.3 处），格上沿紧挨柏叶密实面（不透明）。
+  // 掠射与远处 mip 下，各向异性采样把上邻格的不透明像素带进卡片上沿，整条上沿成了实心暗色碎片
+  // （镜头 1 冠顶"飞鸟"、镜头 2 冠下黑三角）。卡片裁去空白的上 30%（左右各 3%），针叶束在世界中的位置与大小不变
+  const TOPCUT = 0.3;
   function emitCards(gb, rC, per, sizeK, keep) {
     for (const c of clusters) {
       if (keep < 1 && !rC.chance(keep)) continue;
@@ -183,11 +187,12 @@ export function buildPine(seed, style = 'old') {
         const side = rotAxis(perp(up), up, rC.random() * Math.PI * 2);
         const sz = c.r * rC.range(1.25, 1.7) * sizeK;
         const o = v3.mad(v3.mad(c.p, up, -sz * 0.75), [rC.range(-1, 1), 0, rC.range(-1, 1)], c.r * 0.35);
-        const rect = cellRect(CON.pine[Math.floor(rC.random() * CON.pine.length)], GRID, 0.0);
+        const r0 = cellRect(CON.pine[Math.floor(rC.random() * CON.pine.length)], GRID, 0.0);
+        const rect = [r0[0] + 0.03 / GRID, r0[1] + TOPCUT / GRID, r0[2] - 0.03 / GRID, r0[3]];
         const ao0 = padAO(c.pad, c.p);
-        addCard(gb, o, up, side, sz * 0.95, sz, rect,
+        addCard(gb, o, up, side, sz * 0.95 * 0.94, sz * (1 - TOPCUT), rect,
           (p) => v3.norm(v3.add(v3.mul(bentAt(p, c.pad), 0.8), v3.mul(up, 0.25))),
-          (p, t) => [clamp(ao0 * (0.55 + 0.45 * t), 0.06, 1), t * smoothstep(0.35, 0.9, ao0), c.rnd, sway(p)],
+          (p, t) => { t *= 1 - TOPCUT; return [clamp(ao0 * (0.55 + 0.45 * t), 0.06, 1), t * smoothstep(0.35, 0.9, ao0), c.rnd, sway(p)]; },
           rC.range(0.0, 0.15), rC.chance(0.5));
       }
     }

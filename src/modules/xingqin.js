@@ -16,4 +16,5 @@ export async function build(engine) {
   buildXingqinSite(engine);
 }
 
-export async function test(engine) { return siteTest(engine, build, [7, 11, 9]); }
+// 第 3 轮 sites：view 3 = 东复道接大观楼二层平坐（balconyGap）
+export async function test(engine) { return siteTest(engine, build, [7, 11, 9, { pos: [62, 13, -44], target: [43, 9.5, -64], fov: 30 }]); }

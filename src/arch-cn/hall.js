@@ -127,7 +127,7 @@ export function buildHall(o = {}) {
     let st = pf.steps;
     const sw = Math.min(b0 + 0.6, W);
     if (typeof st === 'string') st = st === 'none' ? [] : st === 'both' ? [{ side: 'front', width: sw }, { side: 'back', width: sw }] : st === 'all' ? [{ side: 'front', width: sw }, { side: 'back', width: sw }, { side: 'left', width: Math.min(2.4, D * 0.5) }, { side: 'right', width: Math.min(2.4, D * 0.5) }] : [{ side: 'front', width: sw }];
-    platform(kit, { x0: -px, x1: px, z0: -pz, z1: pz, h: yP, material: pf.material, balustrade: pf.balustrade, sumeru: pf.sumeru, steps: st, detail: det, lod });
+    platform(kit, { x0: -px, x1: px, z0: -pz, z1: pz, h: yP, material: pf.material, balustrade: pf.balustrade, sumeru: pf.sumeru, steps: st, yWorld: pf.yWorld, detail: det, lod });
   }
   const zF = D / 2, zB = -D / 2;
   const slots = { plaque: [], lion: [], urn: [], lantern: [] };

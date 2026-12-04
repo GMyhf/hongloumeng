@@ -63,6 +63,18 @@ material.specularColor *= cgLeafSpec;
 material.specularColorBlended = mix( material.specularColor, diffuseColor.rgb, metalnessFactor );
 `;
 
+// 第 3 轮：centroid 插值（见 leafMaterial）
+const CENTROID = true;
+function centroidize(src) {
+  const C = (chunk) => THREE.ShaderChunk[chunk].replace(/\bvarying\b/g, 'centroid varying');
+  return src
+    .replace('#include <color_pars_vertex>', C('color_pars_vertex'))
+    .replace('#include <color_pars_fragment>', C('color_pars_fragment'))
+    .replace('#include <normal_pars_vertex>', C('normal_pars_vertex'))
+    .replace('#include <normal_pars_fragment>', C('normal_pars_fragment'))
+    .replace(/^varying vec2 vLeafUv;/m, 'centroid varying vec2 vLeafUv;');
+}
+
 /**
  * Leaf material.
  * @param {object} o
@@ -147,6 +159,13 @@ float cgLeafSpec = 1.0;
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = function (shader, renderer) {
     prev.call(this, shader, renderer);
+    // 第 3 轮：细叶（芦苇、草叶、花瓣）在多重采样下常常只盖住像素里的一两个采样点，片元在像素中心求值，
+    // 顶点色 / 法线 / uv 被外插到三角形之外 → 一颗颗亮黄绿的"萤火"点，法线外插过零时 normalize 出 NaN（经 bloom 晕成黑紫斑）。
+    // 这几个 varying 改为 centroid 插值（在被覆盖的采样点内求值）。
+    if (CENTROID) {
+      shader.vertexShader = centroidize(shader.vertexShader);
+      shader.fragmentShader = centroidize(shader.fragmentShader);
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${TRANSLUCENT_GLSL}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${SPEC_GLSL}`);

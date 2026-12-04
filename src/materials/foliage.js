@@ -1,6 +1,8 @@
 // 叶片 + 树皮材质族（归属：vegetation；其他模块可引用）。移植自 athenaion（MIT），改为北京乡土树种：
 //   针叶：bai（侧柏/桧柏）、pine（油松）、baipi（白皮松）；阔叶：willow（垂柳）、huai（国槐）、elm（榆）、
 //   ginkgo（银杏）、wutong（梧桐）、peach（桃杏）、bamboo（竹）、shrub（灌木）。
+// 第 3 轮：季相 FOL_SEASON.uSeason——雪景（第四十九回"一夜大雪"、栊翠庵"十数株红梅如胭脂一般"）落叶树只剩枝梢、
+//   红梅（plumRed）开花；月夜（第七十六回中秋）花木去花。
 // Foliage + bark material family (owned by the vegetation agent; others may import).
 //
 //   foliageMaterials(species)  → { blob, card }  opaque clump material and alpha-tested card material
@@ -20,6 +22,15 @@ export const WIND = {
   uWindTime: { value: 0 },
   uWindAmp: { value: 1 },
 };
+
+// 第 3 轮 flora：按镜头切换的季相（vegetation 模块在 engine.onShot 里按 schemeOf(shot.id) 设置，可逆）。
+//   0 暮春（基调，与第 2 轮逐像素相同）；1 雪景冬态（第四十九、五十回）：落叶树叶落尽，叶团 / 叶卡大半镂空，
+//   留下的染成灰褐细枝色（"枯枝"），常绿的松柏竹、桂不变，积雪由 snow 代理的 core/snow.js 统一注入；
+//   2 中秋（第七十六回）：花木（桃杏海棠梨）不再开花——图集里的花瓣像素换成叶色。
+export const FOL_SEASON = { uSeason: { value: 0 } };
+/** 落叶（冬态镂空）的树种；花木（中秋去花）的树种 */
+const DECID = new Set(['willow', 'huai', 'elm', 'ginkgo', 'wutong', 'peach', 'shrub', 'thicket', 'apricot', 'crabapple', 'pear', 'magnolia', 'banana']);
+const PETAL = new Set(['peach', 'apricot', 'crabapple', 'pear', 'magnolia']);
 
 const VERT_HEAD = /* glsl */ `
 attribute vec4 aFol;
@@ -61,6 +72,9 @@ uniform float uAmb;
 uniform float uUpBias;
 uniform float uGain;
 uniform float uCardFade;
+uniform float uSeason;
+uniform vec3 uDecid;   // x 落叶（冬态镂空）, y 花木（中秋去花）, z 冬态留存比例
+uniform vec3 uFadeK;   // 第 4 轮：z = 1 垂柳柳丝卡（月夜分丝）、2 垂柳冠内叶团（月夜竖向镂空）；x、y 预留
 // (uGain: per-species albedo factor; effective linear albedo ≈ atlas × color × gain: cypress ≈ 0.034 (r5b),
 //  olive ≈ 0.053, broadleaf ≈ 0.048, pine ≈ 0.041, shrubs ≈ 0.041 green channel (crown AO darkens further))
 // leaf-cluster micro relief (object space, so it sticks to each instance)
@@ -73,6 +87,11 @@ const FOL_COLOR = /* glsl */ `
 float vgAO = clamp(vFol.x, 0.0, 1.0);
 float vgTip = clamp(vFol.y, 0.0, 1.0);
 vec3 c = diffuseColor.rgb;
+// 中秋：花瓣（图集里 r ≥ g 的粉白像素）换成老叶的暗绿
+if (uSeason > 1.5 && uDecid.y > 0.5) {
+  float vgPet = smoothstep(-0.01, 0.05, c.r - c.g) * smoothstep(0.08, 0.2, c.r);
+  c = mix(c, vec3(0.16, 0.24, 0.1) * (0.8 + 0.4 * vFol.z), vgPet);
+}
 c *= mix(uDeep, 1.0, vgAO);
 c = mix(c, c * uDeepTint, (1.0 - vgAO) * 0.6);
 c = mix(c, c * uTipTint, vgTip * uTipAmt);
@@ -86,13 +105,46 @@ c *= (0.88 + 0.24 * cgSeed) * uGain;
 c *= 1.0 + uFolFar.x * smoothstep(uFolFar.y, uFolFar.z, length(cameraPosition - cgP));
 #endif
 if (uRelief > 0.0) c *= mix(1.0, 0.55 + 0.75 * vgRelief(cgO + cgSeed * 13.7, vFol.z), uRelief);
+// 雪景冬态：落叶树叶落尽。第 4 轮：原来按块状噪声留下约三成叶团、染成近黑（0.05），俯瞰里读成发黑、斑驳破碎的树冠。
+// 改为"枝梢网"：两层三维噪声的等值线（脊线）只留细细的弯线，像冠面上交错的小枝；线宽按像素足迹放宽（远处不闪），
+// 总覆盖率封顶约三成，染成灰褐（反照率约 0.1，枯枝在雪光里是中灰而不是黑），枝梢略带红褐
+if (uSeason > 0.5 && uSeason < 1.5 && uDecid.x > 0.5) {
+  vec3 vgQ = cgO * 2.4 + cgSeed * 17.0;
+  float vgN1 = cgVnoise3(vgQ), vgN2 = cgVnoise3(vgQ * 2.9 + 5.0);
+  float vgW1 = clamp(max(0.03, fwidth(vgN1) * 0.8), 0.0, 0.075);
+  float vgW2 = clamp(max(0.025, fwidth(vgN2) * 0.8), 0.0, 0.06);
+  float vgL = max(1.0 - smoothstep(vgW1 * 0.6, vgW1, abs(vgN1 - 0.5)), (1.0 - smoothstep(vgW2 * 0.6, vgW2, abs(vgN2 - 0.5))) * step(0.35, vgAO));
+  if (vgL < 0.5) discard;
+  c = vec3(0.1, 0.088, 0.077) * (0.8 + 0.4 * vFol.z) * mix(0.75, 1.1, vgAO) * mix(vec3(1.0), vec3(1.12, 0.96, 0.88), vgTip);
+}
 diffuseColor.rgb = c;
 // r6：叶片卡侧对视线时淡出（alpha 测试剔除）。2 m 大小的叶卡掠射时被压成一道道细长笔触，
 // 4K 下树冠像"刷子抹过"的团块；按几何面法线与视线夹角把掠射卡片溶掉，露出后面的卡片与叶团
 if (uCardFade > 0.0) {
   vec3 vgNg = normalize(cross(dFdx(cgP), dFdy(cgP)));
   float vgFace = abs(dot(vgNg, cgV));
-  diffuseColor.a *= mix(1.0, smoothstep(0.05, 0.26, vgFace), uCardFade);
+  // 月夜的柳丝卡不淡出（侧对视线的柳丝本就是一根细线，溶掉后冠心空成一个洞，露出冠内叶团）
+  float vgFadeAmt = uCardFade * (1.0 - step(0.5, uFadeK.z) * step(1.5, uSeason));
+  diffuseColor.a *= mix(1.0, smoothstep(0.05, 0.26, vgFace), vgFadeAmt);
+}
+// 第 4 轮：中秋月夜逆光看柳，柳丝带卡（0.3–1.6 m 宽、贴图里叶片层层相叠）在亮天空前读成一根根黑柱。
+// 月夜把每条带卡的下垂段沿宽度分成 3 股细丝（股间透空、各股随长度微摆、末端参差），剪影读得出是下垂的柳丝；
+// 上段（贴冠面的拱段，v < 0.22）不分，冠顶仍是合拢的一片，冠内叶团不露出来
+// 冠内叶团（uFadeK.z = 2）月夜同样按竖向条纹镂空：光滑的椭球叶团从柳丝缝里露出来像一只只悬空的暗色"飞碟"
+if (uFadeK.z > 1.5 && uSeason > 1.5) {
+  float vgSt = cgVnoise3(vec3(cgO.x * 4.5, cgO.y * 0.5, cgO.z * 4.5) + cgSeed * 7.0);
+  if (vgSt < 0.5) discard;
+}
+if (uFadeK.z > 0.5 && uFadeK.z < 1.5 && uSeason > 1.5) {
+#ifdef USE_MAP
+  float vgU = fract(vMapUv.x * 4.0) * 3.0;
+  float vgB = floor(vgU);
+  float vgH = fract(sin(vgB * 12.9898 + vFol.z * 78.233) * 43758.5453);
+  float vgV = vMapUv.y;
+  float vgX = fract(vgU) - 0.5 + 0.22 * (cgVnoise2(vec2(vgV * 5.0, vgB * 3.1 + vFol.z * 17.0)) - 0.5);
+  float vgKeep = max(step(abs(vgX), mix(0.5, 0.33, smoothstep(0.22, 0.4, vgV)) + 0.08 * vgH), 1.0 - smoothstep(0.2, 0.26, vgV)) * step(vgV, mix(0.85, 1.0, vgH));
+  diffuseColor.a *= vgKeep;
+#endif
 }
 `;
 
@@ -177,6 +229,9 @@ function folUniforms(sp) {
     uTipAmt: { value: sp.tipAmt }, uDeep: { value: sp.deepK },
     uTransl: { value: sp.transl }, uVar: { value: sp.vari }, uRelief: { value: 0 }, uAmb: { value: sp.amb ?? 1.0 }, uUpBias: { value: sp.up ?? 0.5 }, uGain: { value: sp.gain ?? 1.0 },
     uCardFade: { value: 0 },
+    uSeason: FOL_SEASON.uSeason,
+    uDecid: { value: new THREE.Vector3(sp.decid ? 1 : 0, sp.petal ? 1 : 0, 0.3) },
+    uFadeK: { value: new THREE.Vector3(0, 0, 0) },
   };
 }
 
@@ -198,7 +253,7 @@ export function foliageMaterials(species, map) {
         alphaTest: card ? 0.5 : 0,
         vertexColors: false,
       },
-      uniforms: (() => { const u = folUniforms(sp); u.uRelief.value = card ? 0.0 : (sp.relief ?? 1.0); u.uCardFade.value = card ? 1.0 : 0.0; return u; })(),
+      uniforms: (() => { const u = folUniforms(sp); u.uRelief.value = card ? 0.0 : (sp.relief ?? 1.0); u.uCardFade.value = card ? 1.0 : 0.0; u.uDecid.value.z = card ? 0.12 : 0.16; u.uFadeK.value.z = species === 'willow' ? (card ? 1 : 2) : 0; return u; })(),
       vertexHead: VERT_HEAD,
       vertexPre: VERT_WIND,
       head: FRAG_HEAD,
@@ -313,6 +368,7 @@ export function billboardMaterial(species, map) {
   const shape = BB_SHAPES[species] ?? 1;
   const u = folUniforms(sp);
   u.uBBShape = { value: shape };
+  u.uDecid.value.z = 0.28;
   const m = proceduralMaterial({
     name: `foliage-${species}-bb`,
     params: { color: col(sp.color), roughness: Math.max(0.9, sp.rough), metalness: 0, map, side: THREE.DoubleSide, alphaTest: 0.5, vertexColors: false },
@@ -359,6 +415,7 @@ uniform vec2 uBarkScale;
 uniform float uPlates;
 uniform float uPatchy;
 uniform float uNodes;
+uniform float uSeason;
 float vgBarkH(vec2 b){
   // b.x around (m), b.y along (m)
   vec3 v = cgVoronoi2(vec2(b.x * uBarkScale.x, b.y * uBarkScale.y));
@@ -396,6 +453,12 @@ if (uNodes > 0.0) {
 }
 c *= 0.9 + 0.2 * cgSeed;
 c *= mix(0.55, 1.0, clamp(vFol.x, 0.0, 1.0));
+// 第 4 轮：中秋月夜（FOL_SEASON 2）树干压暗。月夜曝光约 ×2，浅色树皮（梧桐、玉兰、桂、白皮松，线性 0.2–0.6）
+// 在冷月光与灯笼光下比叶冠亮 4–8 倍，读成发白发亮的假树干；按亮度压到不超过约 0.07，深色树皮基本不动
+if (uSeason > 1.5) {
+  float vgLum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c *= min(1.0, 0.07 / max(vgLum, 1e-4));
+}
 diffuseColor.rgb = c;
 `;
 
@@ -431,6 +494,7 @@ export function barkMaterial(species) {
       uLichen: { value: srgbVec(b.lichen) },
       uBarkScale: { value: new THREE.Vector2(...b.scale) }, uPlates: { value: b.plates },
       uPatchy: { value: b.patchy || 0 }, uNodes: { value: b.nodes || 0 },
+      uSeason: FOL_SEASON.uSeason,
     },
     vertexHead: VERT_HEAD,
     vertexPre: VERT_WIND,
@@ -487,6 +551,12 @@ Object.assign(BARK, {
   banana: { a: '#8a9a52', b: '#5e7036', c: '#4a4428', lichen: '#8a7448', scale: [3.0, 0.35], plates: 0.0, rough: 0.55 },
 });
 Object.assign(BB_SHAPES, { crabapple: 1, pear: 1, apricot: 1, plum: 1, osmanthus: 1, magnolia: 6, banana: 5 });
+// 第 3 轮：雪景红梅（梅的雪景孪生变体专用；名为 foliage-plumRed-*，core/snow.js 按 /^foliage-plum/ 只落一点雪）：
+// 材质色取中性略暖、反照率略高，胭脂红不被暮春梅叶那种灰绿底色压暗（第四十九回"如胭脂一般，映着雪色，分外显得精神"）
+SPECIES.plumRed = { amb: 1.1, gain: 2.3, up: 0.3, color: '#bcaaa8', rough: 0.6, tip: [1.06, 1.0, 1.0], deep: [0.92, 0.9, 0.9], dry: [1.0, 1.0, 1.0], tipAmt: 0.25, deepK: 0.55, transl: 0.6, vari: 0.6 };
+BB_SHAPES.plumRed = 1;
+// 第 3 轮：季相标记（冬态镂空 / 中秋去花），见 FOL_SEASON
+for (const k in SPECIES) { SPECIES[k].decid = DECID.has(k); SPECIES[k].petal = PETAL.has(k); }
 
 // ---------------------------------------------------------------- 第 2 轮 flora 追加：竹秆材质
 // 竹秆（bamboo.js 的竿）：每竿一色——青绿（新竿）/ 黄绿 / 老竿灰绿（vFol.z = 每竿随机数）；

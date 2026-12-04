@@ -103,14 +103,18 @@ const SUN_PLAN = [
 export const LOOKS = {
   1: cn(), 2: cn(), 3: cn(), 4: cn(), 5: cn(), 6: cn(), 7: cn(), 8: cn(), 9: cn(), 10: cn(),
   // 11 全园鸟瞰：远景京城屋顶海由空气透视推远（r2 look：平原霾 0.0004 → 0.0007，1–3 km 的城退成灰蓝）
-  11: cn(0, 0, { atmo: { ...AERIAL_ATMO, uHazeFar: [0.09, 15000], uHazePlain: [0.0007, 600, 900, 400], uCloudShadow: 0.4 },
-    grade: { ...CN_GRADE, ...LV(12, 40, 112, 205, 236) } }),
+  // r3 look：京城屋顶海明暗偏硬偏冷 → 平原霾 0.0007 → 0.0013、起始 600 → 550 m，霾色少一点蓝（1.28/1.55/2.0 → 1.42/1.55/1.78）；
+  //   阴影不再加蓝、中尺度局部对比减弱（屋面瓦垄与阴面不再一格一格地跳），白平衡略回暖
+  11: cn(0, 0, { atmo: { ...AERIAL_ATMO, uHazeFar: [0.09, 15000], uHazePlain: [0.0013, 550, 600, 420], uHazeColor: [1.42, 1.55, 1.78], uCloudShadow: 0.4 },
+    grade: { ...CN_GRADE, ...LV(12, 40, 112, 205, 236), uShadowTint: [0.002, 0.002, 0.0], uLtmMid: 0.2, uLtmLarge: 0.12, uWhiteBalance: [1.025, 1.0, 0.965] } }),
 };
 for (const [id, dAz] of SUN_PLAN) LOOKS[id].sun = amSun(id, dAz);
 // 自动色调曲线到不了 p98 目标的镜头：画面上部大块是地平线的亮天，曲线之前的肩部（uShoulder）把 p90…p98 挤在几个色阶里，
 // 曲线段斜率上限（uLevelSlope 2.8）拉不开，p98 停在 ≈ 220。这几个镜头把斜率上限放到 4.5（同圆明园 r6 镜头 3 的做法）。
 Object.assign(LOOKS[3].grade, LV(10, 34, 104, 198, 240), { uLevelSlope: 4.5 });
 for (const id of [4, 5, 7, 9]) Object.assign(LOOKS[id].grade, LV(10, 33, 104, 196, 238), { uLevelSlope: 4.5 });
+// r3 look：镜头 9（及 4）的 p98 仍只有 226–229（上方大片积云与粉墙被肩部压在一起）→ 斜率上限 6、肩部后移、p98 目标 242（实测 ≈ 232）
+for (const id of [4, 9]) Object.assign(LOOKS[id].grade, LV(10, 33, 104, 197, 242), { uLevelSlope: 6, uShoulder: [0.8, 0.98] });
 
 // ---- 特殊光照方案（第 3 轮完成；本轮只搭入口与初调）。镜头 12、13 的机位由 director 追加到 shots.js。
 // 其他模块按方案切换内容（屋面积雪、红梅开花、灯笼点亮等）用 schemeOf(shot.id)：
@@ -122,6 +126,8 @@ export const schemeOf = (id) => SHOTS.find((x) => x.id === id)?.scheme || LOOKS[
 // 12 雪景（第四十九、五十回：芦雪庵赏雪、栊翠庵红梅"如胭脂一般，映着雪色"）：
 //   阴天散射光——几乎没有直射（太阳只剩 1/8、冷白，影子很淡），天光补光加倍；天空是均匀的亮灰（无积云、无卷云），
 //   近地雪霾把中远景推成灰白；整体去饱和，只保留红带（红梅、红墙）的饱和度。曲线把雪推到 p90 ≈ 215。
+// r3 look：太阳派生量跟随本镜头（阴天弱光）；红带饱和 1.25 → 1.4（"如胭脂一般，映着雪色"）；加屏幕空间细雪（GRADE.uSnowfall）。
+//   导演意图里的"左侧光"（sunRel(12, −60…−90)）方位约 330°–350°，北京冬日太阳不可能在北方，保留 150°/28° 的阴天淡影。
 LOOKS[12] = {
   scheme: 'snow',
   sun: { azimuth: 150, elevation: 28, color: [0.86, 0.9, 1.0], intensity: 0.8 },   // 云后的日轮方位只决定淡影的走向
@@ -130,11 +136,12 @@ LOOKS[12] = {
   // 注：engine._restoreDefaults 把 ATMO.uSunColor 复位成快照值（不跟随 sun.color），特殊方案要显式给出
   atmo: { uHazeLow: [0.0012, 260], uHaze: [0.00004, 1500, 0], uHazeColor: [1.55, 1.62, 1.72], uSunColor: [0.3, 0.31, 0.34], uCloudShadow: 0 },
   grade: {
-    ...CN_GRADE, ...LV(14, 48, 128, 214, 242),
+    ...CN_GRADE, ...LV(14, 48, 128, 219, 242),   // r4 look：p90 目标 214 → 219（园中内容变化后实测 209，回到 ≈ 215）
     uWhiteBalance: [0.98, 1.0, 1.03], uSaturation: 0.82, uVibrance: 0.05,
     uShadowTint: [-0.004, 0.0, 0.008], uHighTint: [0, 0, 0],
-    uHueSat: [1.25, 0.8, 0.7, 0.7, 0.72, 0.8, 0.9, 0.8], uHueShift: [0, 0, 0, 0, 0, 0, 0, 0], uHueLum: [0, 0, 0, 0, 0, 0, 0, 0],
+    uHueSat: [1.4, 0.8, 0.7, 0.7, 0.72, 0.8, 0.9, 0.8], uHueShift: [0, 0, 0, 0, 0, 0, 0, 0], uHueLum: [0, 0, 0, 0, 0, 0, 0, 0],
     uLensGlare: 0, uLensRays: 0,
+    uSnowfall: [0.3, 1.7, 1.0],   // r3：细雪飘落（屏幕空间，确定性）
   },
 };
 
@@ -142,23 +149,35 @@ LOOKS[12] = {
 //   "太阳"当月亮用：冷蓝白、强度约白天的 1/14，方位高度取 shots.js 镜头 13 的 moon（director：255° / 16°，四更西沉之月，
 //   画面左上、池中有月影）；天顶深靛、地平线微亮；曝光整体抬高、曲线压低中调（p50 ≈ 52），留出灯笼暖黄的余地
 //  （灯笼自发光由 props 在 schemeOf(id) === 'moon' 时点亮）。
+// r3 look：engine.applyShot 在复位后调用 lighting._syncSkyUniforms()，云的 uSunIrr、水体散射随月光降到月光量级（云不再有亮银边）；
+//   月盘 uMoon（盘面"月海"暗斑）、uSunSize 0.012；月旁辉光只留一小圈（uMie.y 0.006、uSkyAureole 去掉宽项），天空深靛带星（uStars）；
+//   Purkinje 蓝移（GRADE.uPurkinje，曝光后线性亮度 < 0.6 的部分向视杆响应的冷蓝灰过渡：植物不再发绿，暖窗、灯笼保留本色）；
+//   亮处加饱和（uHighSat 0.7）让"冷月暖灯"对得上。曲线 p50 ≈ 42、p90 ≈ 118，暗部不死黑（p02 ≈ 4）。
 const MOON = SHOTS.find((x) => x.id === 13)?.moon || { azimuth: 255, elevation: 16 };
 LOOKS[13] = {
   scheme: 'moon',
-  sun: { azimuth: MOON.azimuth, elevation: MOON.elevation, color: [0.72, 0.82, 1.0], intensity: 0.85 },
-  envIntensity: 1.6,
-  sky: { uZenith: [0.006, 0.011, 0.03], uSkyFalloff: 3.0, uCloudCover: 0.1, uCloudBright: 1.0, uCloudAmbient: 0.4, uCirrus: [0.05, 8500, 0.6],
-    uSunDisk: 500, uSunSize: 0.0085, uSkyAureole: [0.4, 1.2, 8.0], uEnvSat: 0.6, uEnvBlue: 0.2 },
-  // 霾的散射项与日晕都乘 ATMO.uSunColor（不随强度缩放），月夜要把它压到月光量级，否则满天灰白
+  // r4 look：天光 1.6 → 1.25、月光 0.85 → 1.0——背月一面（馆的正立面、逆光的树干、右岸）更暗，受月一侧留出冷边，"冷月、暗景、暖灯"
+  sun: { azimuth: MOON.azimuth, elevation: MOON.elevation, color: [0.72, 0.82, 1.0], intensity: 1.0 },
+  envIntensity: 1.25,
+  sky: { uZenith: [0.004, 0.008, 0.024], uSkyFalloff: 3.0, uCloudCover: 0.06, uCloudBright: 0.3, uCloudAmbient: 0.6, uCirrus: [0, 8500, 0.6],
+    uSunDisk: 500, uSunSize: 0.012, uMoon: 1, uSkyAureole: [0, 0.012, 1.5], uStars: [0.2, 0.05, 260], uEnvSat: 0.6, uEnvBlue: 0.2,
+    // r4 look：云的天气图平移 (1.2, −1.4) km——原先月盘正贴在一朵积云下缘；现在月旁一圈干净夜空，两朵淡云退到左侧、两小朵压在树梢
+    uCloudOffset: [1.2, -1.4] },
+  // 霾的散射项与日晕都乘 ATMO.uSunColor（= 月光色，不含强度），月夜要把它压到月光量级，否则满天灰白
   atmo: { uHazeLow: [0.0002, 200], uHaze: [0.000012, 1500, 0], uHazeColor: [0.02, 0.03, 0.055], uMistColor: [0.02, 0.028, 0.045],
-    uSunColor: [0.05, 0.058, 0.075], uCloudShadow: 0 },
+    uSunColor: [0.05, 0.058, 0.075], uMie: [0.92, 0.006, 0.05], uCloudShadow: 0,
+    // r4 look：左岸草坡一片灰白不是积雪（积雪变体在月夜不编译），是低月逆光下 GGX 在草地 / 湿泥岸上的近镜面掠射高光
+    //（约为漫反射的 10 倍，sun az 90 顺光对照时消失）。粗糙度 ≥ 0.6 的表面直射镜面压掉 90%，0.3 以下（水、漆、琉璃）不动
+    uDirSpecRough: [0.9, 0.3, 0.6] },
   grade: {
-    ...CN_GRADE, ...LV(4, 12, 52, 130, 205),
+    ...CN_GRADE, ...LV(3, 9, 42, 118, 200),
     uExposure: 2.0, uAutoExpo: 0.3,
-    uWhiteBalance: [0.94, 1.0, 1.08], uSaturation: 0.7, uVibrance: 0,
-    uShadowTint: [-0.004, 0.0, 0.012], uHighTint: [0.012, 0.006, -0.01], uLift: [0.006, 0.009, 0.018],
-    uHueShift: [0, 0, 0, 0, 0, 0, 0, 0], uHueSat: [1.1, 1.15, 1.0, 0.7, 0.7, 0.9, 1.0, 0.8], uHueLum: [0, 0, 0, 0, 0, 0, 0, 0],
-    uBloom: 0.08, uLensGlare: 0.2, uLensRays: 0, uVignette: [0.4, 0.7],
+    uWhiteBalance: [0.92, 1.0, 1.1], uSaturation: 0.85, uVibrance: 0,
+    uShadowTint: [-0.004, 0.0, 0.012], uHighTint: [0.004, 0.002, -0.002], uLift: [0.006, 0.009, 0.018],
+    uHueShift: [0, 0, 0, 0, 0, 0, 0, 0], uHueSat: [1.2, 1.5, 1.2, 0.7, 0.7, 0.9, 1.0, 0.8], uHueLum: [0, 0, 0, 0, 0, 0, 0, 0],
+    uHighSat: 0.7,   // 亮处加饱和：AgX 把暖窗、灯笼漂成奶白，冷月暖灯的对比要靠它
+    uPurkinje: [0.75, 0.12, 0.6],
+    uBloom: 0.03, uLensGlare: 0, uLensRays: 0, uVignette: [0.4, 0.7],
   },
 };
 

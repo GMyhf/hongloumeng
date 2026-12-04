@@ -9,6 +9,8 @@
 // 第 1 轮 flora：花木细分（原著依据见 atlas.js 花木图集一节）——稻香村杏（第十七回"几百株杏花，如喷火蒸霞"）、潇湘馆梨与芭蕉、
 //   秋爽斋梧桐芭蕉、栊翠庵梅（第四十九回"十数株红梅"，暮春只有新叶）、省亲别墅玉兰（第十七回"青松拂檐，玉兰绕砌"）；
 //   院落中心与铺地不种（院心只在台地边缘 7 m 环带配景）；挂点树种别名见 ALIAS（库缺时按 ALIAS_FALLBACK 顶替，芭蕉不顶替成乔木）。
+// 第 3 轮：4. 园外以京城城墙为界——城内照旧，城外是田野，只沿田块长边的防护林带种一行（terrain/material.js 同一网格）；
+//   镜头 2 桥东南岸点桃（第十七回入园"佳木茏葱，奇花闪灼"），第 4 轮对岸再点两株；栊翠庵墙内东南角不随机配景（第四十九回红梅要读得出）。
 import * as L from '../world/layout.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
 import * as HF from '../world/heightfield.js';
@@ -16,6 +18,7 @@ import { noiseA, noiseB, noiseC, smoothstep, clamp } from '../core/noise.js';
 import { RNG, hashString } from '../core/rng.js';
 import { SHOTS } from '../world/shots.js';
 import { cityOccupied } from '../terrain/landmarks.js';
+import { insideWall, MOAT } from '../terrain/city-plan.js';
 
 /** 简单的点占用网格：树干间距 */
 class Occ {
@@ -50,6 +53,21 @@ function hash22(x, y) {
   const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
   a += d; b += d; c += d;
   return [fract((a + b) * c), fract((a + c) * b)];
+}
+
+/**
+ * 第 3 轮：城外田块网格（与 terrain/material.js 的"田块 / 树行"同一公式：900 m 大区随机转角、条田约 42 × 115 m，
+ * hash12(fid.yx + 5) > 0.7 的田块沿长边有一行防护林）。点 (x, z) 所在田块有林带时，返回挪到该田块长边内侧 1 m 处的点，否则 null。
+ */
+function fieldEdge(x, z) {
+  const rx = Math.floor(x / 900), rz = Math.floor(z / 900);
+  const ang = (hash12(rx, rz) - 0.5) * 0.5, c = Math.cos(ang), s = Math.sin(ang);
+  const qx = c * x + s * z, qz = -s * x + c * z;     // GLSL mat2(c, -s, s, c) * xz（列主序）
+  const k = 0.8 + 0.5 * hash12(rx + 3.1, rz + 3.1), fx = 42 * k, fz = 115 * k;
+  const ix = Math.floor(qx / fx), iz = Math.floor(qz / fz);
+  if (hash12(iz + 5, ix + 5) <= 0.7) return null;
+  const ex = (qx / fx - ix < 0.5 ? ix * fx + 1.0 : (ix + 1) * fx - 1.0);
+  return [c * ex - s * qz, s * ex + c * qz];
 }
 
 // GLSL cgVnoise2 / cgVfbm2（src/core/glsl.js）的 JS 版：园外林地与地形着色（terrain/material.js）对齐
@@ -286,6 +304,11 @@ export function scatterWorld(engine, sys, lib) {
   });
   const tSlots = performance.now();
 
+  // ------------------------------------------------------------ 1b. 第 3 轮：镜头 2 沁芳桥东南岸的桃花
+  // 第十七回入园"佳木茏葱，奇花闪灼"；桥东南岸（机位一侧，画面左中）点两株桃。这段岸上满是 rockery 的岸石组与山道，
+  // 常规占地检查找不到空地，按"叠石间的桃花"（ref2）直接种在石组间（force；英雄物遮挡检查照旧）
+  for (const [x, z, s] of [[8.5, 114.6, 0.8], [19.5, 114.2, 0.7]]) plant('peach', x, z, s, { force: true });
+
   // ------------------------------------------------------------ 2. 岸线垂柳
   const shores = engine.registry.terrain?.shores;
   const gradW = (x, z) => {
@@ -362,6 +385,7 @@ export function scatterWorld(engine, sys, lib) {
     '芦雪庵': { willow: 20, peach: 6 },
   };
   /** 院落中心留空：台地内只在离台地边缘 COURT_EDGE m 的环带里随机配景；成片栽植的院子例外 */
+  const LC = L.SITES?.longcui?.center || [146, -138];
   const COURT_EDGE = 7, COURT_FILL = new Set(['潇湘馆', '稻香村']);
   const padName = (x, z) => {
     for (const p of HF.PADS || []) {
@@ -398,6 +422,8 @@ export function scatterWorld(engine, sys, lib) {
         if (!archPresent) { rej.pad++; continue; }
         if (COURT_W[pn] === null) { rej.pad++; continue; }
         if (pd < -COURT_EDGE && !COURT_FILL.has(pn)) { rej.pad++; continue; }
+        // 第 3 轮（director r3：镜头 12 栊翠庵墙内东南角配景树太挤，压住红梅）：东南角（庵心东、南各 4 m 以外）不随机配景
+        if (pn === '栊翠庵' && x > LC[0] + 4 && z > LC[1] + 4) { rej.pad++; continue; }
         dens = pn === '潇湘馆' ? 0.85 : 0.45; zone = 'court';
       } else if (hill > 0.15) {
         const pc = noiseB.fbm2(x / 16 + 1.7, z / 16 - 3.1, 2) + 0.3 * clump;
@@ -470,12 +496,21 @@ export function scatterWorld(engine, sys, lib) {
   const stepC = 14 / Math.sqrt(D);
   for (let x = GC[0] - GH[0] - RMAX; x < GC[0] + GH[0] + RMAX; x += stepC) {
     for (let z = GC[1] - GH[1] - RMAX; z < GC[1] + GH[1] + RMAX; z += stepC) {
-      const jx = x + R.random() * stepC, jz = z + R.random() * stepC;
+      let jx = x + R.random() * stepC, jz = z + R.random() * stepC;
       const gs = HF.gardenSD(jx, jz);
       if (gs < 6 || gs > RMAX) continue;
       // 树团：府邸花园、寺庙里成片，胡同里零星
       const wood = noiseA.fbm2(jx / 160 + 4.4, jz / 160 - 1.9, 3);
-      const p = (wood > 0.35 ? 0.55 : 0.12) * (1 - 0.6 * smoothstep(200, RMAX, gs));
+      let p = (wood > 0.35 ? 0.55 : 0.12) * (1 - 0.6 * smoothstep(200, RMAX, gs));
+      // 第 3 轮：城墙（terrain/city-plan.js 的 WALL）以内照旧；城墙、护城河上不种；城外是田野，
+      // 只在地形着色器画出"防护林带"的田块长边上稀疏种一行（与 terrain/material.js 的田块网格同一公式）
+      if (!insideWall(jx, jz, -6)) {
+        if (insideWall(jx, jz, MOAT.gap + MOAT.width + 6)) continue;
+        const fe = fieldEdge(jx, jz);
+        if (!fe) continue;
+        [jx, jz] = fe;
+        p = 0.3;
+      }
       if (!R.chance(p)) continue;
       const r = R.random();
       const sp = r < 0.45 ? 'huai' : r < 0.7 ? 'elm' : r < 0.88 ? 'willow' : r < 0.95 ? 'bai' : 'peach';
@@ -488,6 +523,10 @@ export function scatterWorld(engine, sys, lib) {
       st[sp]++; tag.city = (tag.city || 0) + 1;
     }
   }
+  // ------------------------------------------------------------ 5. 第 4 轮：镜头 2 桥北岸再点两株桃（"奇花闪灼"）
+  // 第 3 轮东南岸的第二株（19.5, 114.2）在镜头 2 里正好落在第一株身后，被岸石组挡住。改在对岸（溪北、山道与水之间，
+  // 画面中右、桥北端以东），背后是草坪，粉花读得出，也不挡桥。放在全部散布之后：只在随机数流的末尾取数，前面各树不变
+  for (const [x, z, s] of [[15.5, 95.0, 1.0], [18.6, 95.9, 0.85]]) if (plant('peach', x, z, s, { force: true })) tag.peach2 = (tag.peach2 || 0) + 1;
   const tFar = performance.now();
   console.log(`[vegetation] scatter: slots ${Math.round(tSlots - t0)} ms, shore ${Math.round(tShore - tSlots)} ms, garden ${Math.round(tGarden - tShore)} ms, under ${Math.round(tUnder - tGarden)} ms, city ${Math.round(tFar - tUnder)} ms; ` +
     `placed ${Object.entries(tag).map(([k, v]) => `${k} ${v}`).join(', ')}; rejected ${Object.entries(rej).map(([k, v]) => `${k} ${v}`).join(', ')}, hero ${rej2.hero} (shrunk ${rej2.heroShrunk}); arch ${archPresent ? 'yes' : 'no'}`);

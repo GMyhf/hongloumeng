@@ -25,7 +25,10 @@ import { guaLuo, zuoDeng, wallWithWindows, SHIJIN_SHAPES } from './joinery.js';
  *   corner: 'miter'|'cuanjian'；climb: 'slope'（爬山廊连续坡）|'step'（跌落廊：每间水平、逐间跌落）
  *   heightAt: (x,z)=>y（二元点或跌落模式按间取地坪）
  *   rng；detail；lod
- * @returns {THREE.Group} userData.footprint = { path, width }
+ *   第 3 轮（大观园 sites）：lanterns 每几间挂一盏廊灯（默认 3；0/false = 不挂）；lanternKind（'horn' 羊角灯，props 消费）。
+ *     灯位写在 userData.slots.lantern（与 Group 同一坐标系，pos.y = 吊钩高 − 0.55，同 arch-cn 殿堂檐下灯位的约定），
+ *     由调用者 publishSlots / placeOnSite 发布；facing 为廊的横向（行进方向右侧）。
+ * @returns {THREE.Group} userData.footprint = { path, width }；userData.slots = { lantern }
  */
 export function buildCorridor(points, o = {}) {
   const rng = asRng(o.rng ?? o.seed, 'corridor');
@@ -107,6 +110,20 @@ export function buildCorridor(points, o = {}) {
     if (prev && U.join0) U.colStart = false;
   }
   const corners = [];
+  // 第 3 轮：廊下灯位（每 every 间一盏，挂在该间正中的廊中线上）
+  const every = o.lanterns === false ? 0 : Math.round(o.lanterns ?? 3);
+  const lanterns = [];
+  let bayCount = 0;
+  for (let u = 0; u < nU; u++) {
+    const U = units[u];
+    const slopeU = (U.B[1] - U.A[1]) / U.L;
+    for (let j = 0; j < U.n; j++, bayCount++) {
+      if (!every || bayCount % every !== Math.floor(every / 2)) continue;
+      const t = (j + 0.5) / U.n, x = U.L * t;
+      const hook = U.A[1] + slopeU * x + fh + H + bh * 1.2;   // 檩上皮（卷棚顶下的吊钩）
+      lanterns.push({ pos: [U.A[0] + U.d[0] * x, hook - 0.55, U.A[2] + U.d[1] * x], facing: (Math.atan2(U.nr[0], U.nr[1]) * 180) / PI, kind: o.lanternKind || 'horn' });
+    }
+  }
   for (let u = 0; u < nU; u++) {
     const U = units[u];
     const { A, L, n } = U;
@@ -229,5 +246,6 @@ export function buildCorridor(points, o = {}) {
   const g = kit.finalize();
   g.userData.footprint = { path: P.map((p) => [p[0], p[2]]), width: w + 1.2 };
   g.userData.kind = 'corridor';
+  g.userData.slots = { lantern: lanterns };
   return g;
 }

@@ -13,7 +13,6 @@ import { siteOf, shoreFrom } from '../common.js';
 import { box } from '../../arch-cn/geom.js';
 import { bambooBridge, bambooFence, culm } from './bamboo.js';
 import { cmb } from './custom.js';
-import { coupletMaterial } from './mats.js';
 
 const COUPLET = ['芙蓉影破归兰桨', '菱藕香深写竹桥'];
 const DECK = 0.78;      // 竹桥面高（常水位 0）
@@ -141,32 +140,14 @@ export function buildOuxiangxie(engine, out, C) {
     st.pop();
   }
   const b = { y: FLOOR - PH, height: PH };
-  // ---------------- 黑漆嵌蚌对子：前檐明间两柱
+  // ---------------- 黑漆嵌蚌对子：前檐明间两柱（第 3 轮 sites：不再自绘，改推 props 的抱柱联挂点，style 'pearl' = 黑漆嵌蚌）
+  //   上联"芙蓉影破归兰桨"挂在面对者右手 = 榭的局部 +x（正面左手），下联"菱藕香深写竹桥"在 -x。
   {
-    const cm = coupletMaterial(COUPLET);
-    const mb = cmb(C, 'couplet', cm.material);
-    const r0 = Math.min(0.34, Math.max(0.12, H0 / 20));
+    const r0 = Math.min(0.34, Math.max(0.12, H0 / 20));     // = buildTower 的檐柱半径
     const yF = b.y + b.height;
-    const M = new THREE.Matrix4().makeTranslation(oc[0], 0, oc[1]).multiply(new THREE.Matrix4().makeRotationY(L.headingToRotY(S.heading)));
-    for (const [sx, rect] of [[1.8, cm.uv.right], [-1.8, cm.uv.left]]) {
-      // 抱柱联：贴着柱面的弧形板（5 段），宽约 0.3、高 2.1
-      const y0 = yF + 0.5, y1 = yF + 2.6, rr = r0 + 0.012, half = 0.62;   // 弧度半角
-      mb.push(); mb.apply(M); mb.translate(sx, 0, D / 2);
-      const n = 5;
-      for (let k = 0; k < n; k++) {
-        const a0 = -half + (2 * half * k) / n, a1 = -half + (2 * half * (k + 1)) / n;
-        const p = (a, y) => [Math.sin(a) * rr, y, Math.cos(a) * rr];
-        // 正面从左到右：a 由 -half → +half（局部 +x 向右）
-        const u0 = rect[0] + (rect[2] - rect[0]) * (k / n), u1 = rect[0] + (rect[2] - rect[0]) * ((k + 1) / n);
-        const base = mb.count;
-        for (const [a, u] of [[a0, u0], [a1, u1]]) {
-          const nx = Math.sin(a), nz = Math.cos(a);
-          mb.v(...p(a, y0), nx, 0, nz, u, 0);
-          mb.v(...p(a, y1), nx, 0, nz, u, 1);
-        }
-        mb.q(base, base + 2, base + 3, base + 1);
-      }
-      mb.pop();
+    for (const [sx, text] of [[1.8, COUPLET[0]], [-1.8, COUPLET[1]]]) {
+      const [x, z] = S.w(sx, D / 2);
+      (engine.slots.plaque ||= []).push({ pos: [x, yF + 1.55, z], facing: S.heading, size: [0.3, 2.1], wrapR: r0, kind: 'couplet', vertical: true, text, style: 'pearl', tag: '藕香榭对联', site: 'ouxiang' });
     }
   }
   // ---------------- 左右曲廊，跨水接岸
@@ -181,6 +162,7 @@ export function buildOuxiangxie(engine, out, C) {
     const cg = ARCH.buildCorridor(Pw.map(([x, z], i) => [x, P[i][2] ?? yC, z]), corOpts(sx));
     cg.name = '藕香榭曲廊';
     ARCH.footprintTo(engine, cg);
+    ARCH.publishSlots(engine, cg);   // r3：廊下灯位（每 3 间一盏羊角灯）
     out.groups.push(cg);
     piers(out, Pw, 2.5, yC - 0.06);
     return Pw;
@@ -211,7 +193,8 @@ export function buildOuxiangxie(engine, out, C) {
   // 右廊第二段（第 2 轮 sites）：原文"左右有曲廊可通，亦是跨水接岸"——南廊过小岛后不再以竹桥接岸，
   // 而是从岛的西沿（背向镜头 8 一侧，岛上垂柳、湖石挡住廊头）出，折向西南接南岸。镜头 8 左半仍是"竹栏小岛"，
   // 廊在岛后远处（35–40 m）出画，不横在前景（第 1 轮 s8a 的直廊横在画面左半，已弃用）。
-  const sPts = [[isl.x - 0.6, isl.z - isl.rz + 0.9], [isl.x - 3.6, isl.z - 9.9], [isl.x - 12.1, isl.z - 11.9], [isl.x - 20.1, isl.z - 16.4], [isl.x - 28.1, isl.z - 17.4]];
+  // 第 3 轮 sites：廊头再往岛内收 1.3 m（原 +0.9），廊基不再探出驳岸悬在水上
+  const sPts = [[isl.x - 0.6, isl.z - isl.rz + 2.2], [isl.x - 3.6, isl.z - 9.9], [isl.x - 12.1, isl.z - 11.9], [isl.x - 20.1, isl.z - 16.4], [isl.x - 28.1, isl.z - 17.4]];
   const pS0 = S.w(sPts[0][0], sPts[0][1]);
   {
     const lastW = S.w(...sPts[sPts.length - 1]);
@@ -257,10 +240,23 @@ export function buildOuxiangxie(engine, out, C) {
   }
   // 小岛竹栏（ref8：岛沿一圈竹栏），在廊口与桥头留口
   {
-    const gaps = [S.w(...cEnd), pS0];
-    const ring = I.W0.map(([x, z]) => { const dx = x - I.cx, dz = z - I.cz, l = Math.hypot(dx, dz); return [I.cx + dx * (1 - 0.45 / l), ISL_TOP, I.cz + dz * (1 - 0.45 / l)]; });
-    // 从一个桥头缺口处起算，绕一圈切成若干段
-    const near = (p) => gaps.some(([gx, gz]) => Math.hypot(p[0] - gx, p[2] - gz) < 2.4);
+    // 第 3 轮 sites：竹栏按 0.5 m 加密后，凡落在两道廊基（中线 ±1.75 m）之内的点断开——栏杆收口正好贴着廊基两侧，
+    // 不再在廊口留 2 m 多的空当（原按顶点距廊头 2.4 m 判断，顶点间距约 2.6 m）。
+    const corSegs = [[S.w(-(px + 2.6), 0.7), S.w(...cEnd)], [pS0, S.w(...sPts[1])]];
+    const segD = (x, z, [a, b]) => {
+      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+      return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+    };
+    const ring0 = I.W0.map(([x, z]) => { const dx = x - I.cx, dz = z - I.cz, l = Math.hypot(dx, dz); return [I.cx + dx * (1 - 0.45 / l), ISL_TOP, I.cz + dz * (1 - 0.45 / l)]; });
+    const ring = [];
+    for (let k = 0; k < ring0.length; k++) {
+      const a = ring0[k], b = ring0[(k + 1) % ring0.length];
+      const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.5));
+      for (let i = 0; i < n; i++) { const q = [a[0] + (b[0] - a[0]) * i / n, ISL_TOP, a[2] + (b[2] - a[2]) * i / n]; q.v = i === 0; ring.push(q); }
+    }
+    // 从一个廊口缺口处起算，绕一圈切成若干段
+    const near = (p) => corSegs.some((sg) => segD(p[0], p[2], sg) < 1.75);
     const k0 = Math.max(0, ring.findIndex(near));
     const runs = [];
     let cur = [];
@@ -269,11 +265,12 @@ export function buildOuxiangxie(engine, out, C) {
       if (near(p)) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(p);
     }
     if (cur.length > 1) runs.push(cur);
-    for (const r of runs) bambooFence(mbB, r, { rng: R, detail: det, style: 'rail', height: 0.85, post: 1.5 });
+    // 加密点只用于判缺口：每段只保留原多边形顶点与两端（立柱仍按 1.5 m 分）
+    for (const r of runs) bambooFence(mbB, r.filter((q, i) => q.v || i === 0 || i === r.length - 1), { rng: R, detail: det, style: 'rail', height: 0.85, post: 1.5 });
     // 岛上：一块湖石、一株垂柳、几丛灌木（rockery / vegetation 消费挂点）
     const [rx, rz] = S.w(isl.x - 1.6, isl.z + 1.4);
     (engine.slots.rock ||= []).push({ pos: [rx, ISL_TOP, rz], facing: 0, size: 2.4, kind: 'peak', tag: 'rock' });
-    const [wx, wz] = S.w(isl.x - 2.2, isl.z - 2.2);
+    const [wx, wz] = S.w(isl.x - 3.4, isl.z - 1.2);   // r3：随廊头内收让开 1.2 m
     (engine.slots.specimen_tree ||= []).push({ pos: [wx, ISL_TOP, wz], facing: 0, size: 9, tag: 'willow', species: 'willow' });
     for (const [lx, lz, sz] of [[isl.x + 1.8, isl.z - 2.4, 2.0], [isl.x - 3.6, isl.z + 1.0, 1.7], [isl.x + 0.4, isl.z + 2.6, 1.6]]) {
       const [x, z] = S.w(lx, lz);

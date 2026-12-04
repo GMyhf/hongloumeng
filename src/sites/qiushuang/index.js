@@ -11,6 +11,7 @@
 // 院东、院西在游廊之外各留一片草地：东侧大梧桐一株、山石一块。
 import { heightAt } from '../../world/heightfield.js';
 import { linkGate } from '../gate/link.js';
+import { publishSlots } from '../../arch-cn/site.js';
 
 export async function buildQiushuang(engine, S) {
   const HW = 23, ZF = 20, ZB = -20;
@@ -42,7 +43,7 @@ export async function buildQiushuang(engine, S) {
   const cx = 10.2;
   const zA = XZ - fFP.hd + 1.2, zB = MZ + 0.6;
   for (const s of [-1, 1]) {
-    S.corridor([[s * (fFP.hw - 0.6), zA], [s * cx, zA], [s * cx, zB], [s * (mFP.hw - 0.4), zB]], { width: 2.4, height: 2.7, bay: 3.0, columnColor: 'green', seats: 'inner', guaLuoPattern: s > 0 ? 'bujin' : 'deng' });
+    publishSlots(S.engine, S.corridor([[s * (fFP.hw - 0.6), zA], [s * cx, zA], [s * cx, zB], [s * (mFP.hw - 0.4), zB]], { width: 2.4, height: 2.7, bay: 3.0, columnColor: 'green', seats: 'inner', guaLuoPattern: s > 0 ? 'bujin' : 'deng' }));   // r3：发布廊下灯位
   }
 
   // ------------------------------------------------------------ 院墙、院门

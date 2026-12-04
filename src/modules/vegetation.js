@@ -8,7 +8,8 @@
 import * as THREE from 'three';
 import { VegSystem } from '../vegetation/instances.js';
 import { buildLibrary } from '../vegetation/library.js';
-import { WIND } from '../materials/foliage.js';
+import { WIND, FOL_SEASON } from '../materials/foliage.js';
+import { schemeOf } from '../world/looks.js';
 import { RNG } from '../core/rng.js';
 import { ATMO } from '../core/atmosphere.js';
 
@@ -17,10 +18,16 @@ function hookSystem(engine, sys) {
   if (engine.params.get('vegNoAtmo')) ATMO.uAtmoEnabled.value = 0;
   if (engine.params.get('vegLod')) sys.forceLod = Number(engine.params.get('vegLod'));
   engine.add(sys.group);
-  engine.onShot(() => {
+  // 第 3 轮：季相按镜头切换（可逆）：雪景 → 落叶树冬态、红梅开花；月夜（中秋）→ 花木去花；其余暮春。
+  // 开发用：?vegSeason=snow|moon|day 强制（--test vegetation 的视角没有镜头 id）
+  const force = engine.params.get('vegSeason');
+  engine.onShot((shot) => {
+    const sc = force || schemeOf(shot?.id);
+    sys.season = sc;
+    FOL_SEASON.uSeason.value = sc === 'snow' ? 1 : sc === 'moon' ? 2 : 0;
     sys.resetHistory();
     const s = sys.update(engine.camera);
-    console.log(`[vegetation] shot LOD: drawn ${s.drawn}/${s.instances} instances, ~${(s.tris / 1e6).toFixed(2)} M tris (LOD scale ${s.lodScale}), ${s.updateMs} ms`);
+    console.log(`[vegetation] shot LOD (${sc}): drawn ${s.drawn}/${s.instances} instances, ~${(s.tris / 1e6).toFixed(2)} M tris (LOD scale ${s.lodScale}), ${s.updateMs} ms`);
   });
   engine.onUpdate((t) => { WIND.uWindTime.value = t; sys.maybeUpdate(engine.camera); });
   engine.registry.vegetation = sys;

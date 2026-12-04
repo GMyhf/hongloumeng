@@ -145,7 +145,7 @@ export async function buildTerrain(engine, { shots = SHOTS } = {}) {
     /** 第 2 轮：芦雪庵"穿芦度苇"去径：{ name, width, pts:[[x, 地面y, z]…]（约 0.8 m 间距，自芦雪庵前河滩到大池北岸）, wet:[0|1 每点，1 = 水中，做踏石/木栈] }；
      *  过水段溪床已抬到常水位下约 0.18 m；占地 tag 'luxue-path'（水生植物、芦苇按占地让开） */
     luxuePath,
-    /** 第 2 轮：山顶平台（layout.PLATEAUS，凸碧山庄）：[{ name, c, half, top, r }] */
+    /** 第 2 轮：平台（layout.PLATEAUS）：[{ name, c, half, top, r, edge }]——'凸碧山顶'（14.2 m）；第 3 轮加 '凹晶馆台'（1.5 m，凹晶溪馆贴水） */
     plateaus: L.PLATEAUS || [],
     /** 第 2 轮：浅沟（layout.DITCHES 解析后的世界折线）：[{ name, pts, width, depth }]；heightfield.ditchAt(x,z) 给下挖量 */
     ditches: HF.DITCHES.map((D) => ({ name: D.name, pts: D.pts, width: D.width, depth: D.depth })),

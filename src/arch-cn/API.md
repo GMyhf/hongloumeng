@@ -349,3 +349,30 @@ ARCH.buildGate({ type: 'menlou', width: 1.8, height: 2.7, span, thickness: 0.8, 
   painted.js：`leafMaterial(frame, gauze)`、`leafVariantName()`、`LEAF_FRAMES`、`LEAF_GAUZES`。
 - 测试：`--test arch_cn --params set=8 --view 0..7`（0 全景、1 一明两暗霞影纱 + 两间退步、2 本色正门 + 茅屋、3 对穿六角亭 + seatsSkip 榭、
   4 砖门楼两式、5 沁芳亭桥栏杆、6 兽面特写、7 粉墙黑漆白纱）。
+
+## 大观园第 3 轮（sites 代理；本轮无 arch 代理）
+
+### 台基材质：虎皮石 / 黄泥（platform.material，buildHall / buildTower / ARCH.platform 通用）
+- `platform: { height, material: 'tiger', steps }`：虎皮石（乱石）台帮 + 青石阶条压面 + 方砖室外地面；四角各一块略凸出的大毛石。
+- `platform: { height, material: 'mud', steps, yWorld }`：毛石台帮 + 夯土（黄泥）台面 + 毛石踏步（稻香村、芦雪庵"茅檐土壁"）。
+  `yWorld` = 台基底面世界高（黄泥面层的返潮带按世界高着色，可省）。取代第 2 轮外挂的 `daoxiang/farm.js earthPlatform`（该函数保留未删）。
+- 两者都不做栏杆、须弥座；踏步为两三级错位毛石块（无垂带），`steps` 写法同常规（`[{ side, width, at }]` 或 'front' 等）。
+  配合 `platformExtra`（台明出沿）用：稻香村 0.55、芦雪庵 0.5。
+
+### 楼阁平坐栏杆开口（buildTower balconyGap）
+```js
+ARCH.buildTower({ ..., balconyGap: [{ side: 'right', at: 1.0, width: 3.1 }, { side: 'left', at: 1.0, width: 3.1, level: 1 }] })
+```
+- `side`：`front|back|left|right`（left = 局部 -x 山）；`at`：开口中心自该面中点的偏移（front/back 为局部 x，left/right 为局部 z）；
+  `width`：开口宽；`level`：哪一层楼面的平坐（1 = 二层楼面，默认）。可给单个对象或数组。
+- 栏杆在开口处断开、两端出望柱；复道 / 飞桥首末端直抵平坐外沿（底层面阔 / 2 + balcony.out）即可接上阳台。
+  省亲别墅：大观楼二层两山、缀锦阁 / 含芳阁朝大观楼一山各开 3.1 m（东西复道宽 2.6 m）。
+
+### 游廊廊下灯位（buildCorridor lanterns）
+- `lanterns`：每几间挂一盏（默认 3；`0` / `false` 不挂）；`lanternKind`：`'horn'`（默认，羊角灯）| `'gauze'` | `'palace'`。
+- 灯位写在 `userData.slots.lantern`（与返回 Group 同一坐标系；`pos` = 该间正中廊中线、檩上皮吊钩高 − 0.55，同殿堂檐下灯位约定；
+  `facing` = 廊的横向）。**buildCorridor 自己不发布**：调用者 `ARCH.publishSlots(engine, g)`（`S.corridor` 返回的 g 同样适用）。
+  props 消费、月夜由 props / night 点亮。已发布：怡红院、潇湘馆、秋爽斋、蘅芜苑、紫菱洲、藕香榭曲廊、滴翠亭游廊、省亲别墅抄手廊（宫灯）。
+
+### 门楼正脊蝎子尾（buildGate type 'menlou'）
+- 清水脊两端各出一段三节逐节加陡的翘尾（灰瓦材质，约 0.45 m 长），代替平头正脊；`ridgeTail: false` 不出，`lod 'far'` 不出。

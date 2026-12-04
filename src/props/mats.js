@@ -79,12 +79,28 @@ export function paint() {
   });
 }
 
-/** 灯笼绢面 / 纱：双面、透光 */
+/**
+ * 灯笼点灯（第 3 轮 props）：所有灯笼绢面 / 角片共用一组 uniform，按镜头的光照方案开关（modules/props.js 的 onShot）。
+ *   uLampOn   0 = 白天不点（只有绢面的透光微亮），1 = 点亮
+ *   uLampColor 线性暖黄烛光（look 约定 (1.0, 0.62, 0.28)）× 强度（emissive 约 6–12）
+ * 透过绢 / 角片的光带上灯面自身的颜色（红纱灯偏橘红、羊角灯蜜黄、宫灯红绢）；正对视线处最亮、轮廓处变暗（灯身是中空的发光体）。
+ */
+export const LAMP = {
+  uLampOn: { value: 0 },
+  uLampColor: { value: new THREE.Vector3(1.0, 0.62, 0.28).multiplyScalar(8) },
+};
+
+/** 灯笼绢面 / 纱：双面、透光；点灯时自发光（LAMP） */
 export function silk() {
   return cached('props-silk', () => {
     const m = proceduralMaterial({
       name: 'props-silk',
       params: { color: 0xffffff, roughness: 0.75, metalness: 0, vertexColors: true, side: THREE.DoubleSide },
+      uniforms: LAMP,
+      head: /* glsl */ `
+        uniform float uLampOn;
+        uniform vec3 uLampColor;
+      `,
       color: /* glsl */ `
         vec3 c = vColor.rgb;
         // 绢纹与竖向褶
@@ -93,7 +109,14 @@ export function silk() {
       `,
       emissive: /* glsl */ `
         // 透光：背光一侧（太阳从背后照来）发出绢色微光
-        totalEmissiveRadiance += diffuseColor.rgb * 0.05;
+        totalEmissiveRadiance += diffuseColor.rgb * 0.05 * (1.0 - uLampOn);
+        if (uLampOn > 0.0) {
+          vec3 tint = vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 1e-3));
+          float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
+          float core = 0.35 + 0.65 * pow(facing, 0.7);
+          float fib = 0.9 + 0.1 * sin(cgO.x * 140.0 + cgO.z * 140.0);
+          totalEmissiveRadiance += uLampOn * uLampColor * mix(vec3(1.0), tint, 0.75) * core * fib;
+        }
       `,
       ao: /* glsl */ `cgAO = vColor.a;`,
     });

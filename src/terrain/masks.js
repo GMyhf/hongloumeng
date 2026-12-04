@@ -11,8 +11,12 @@ import { Simplex, smoothstep } from '../core/noise.js';
 import { marchingSquares, simplify, polyLength } from './contours.js';
 
 const nTrail = new Simplex(3301);
-/** 土路离岸距离（米） */
-export function trailOffset(x, z) { return 4.5 + 1.5 * nTrail.fbm2(x / 40, z / 40, 2); }
+/** 土路离岸距离（米）
+ *  第 3 轮：沁芳亭桥东南岸（镜头 2 前景，x −2…62、z 98…128）土路再离溪 3.5 m，溪与路之间留出叠石、桃树与框景松的位置 */
+export function trailOffset(x, z) {
+  const se = smoothstep(-10, -2, x) * (1 - smoothstep(62, 72, x)) * smoothstep(92, 98, z) * (1 - smoothstep(128, 136, z));
+  return 4.5 + 1.5 * nTrail.fbm2(x / 40, z / 40, 2) + 3.5 * se;
+}
 /** 此处能否走土路：自然岸、离台地有距离、不在土山上、在园内 */
 export function trailOK(x, z) {
   return revetAt(x, z) < 0.35 && padSD(x, z, 30) > 6 && hillsAt(x, z) < 1.5 && gardenSD(x, z) < -6;

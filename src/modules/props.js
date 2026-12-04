@@ -16,19 +16,29 @@
 //   boat     挂点优先；无挂点时自放：第四十回"荇叶渚"驾娘撑来"两只棠木舫"，第十七回"采莲船共四只，座船一只"。
 //   另：石桌石凳（第六十二回"山石僻处一个石凳子上"）——怡红院、潇湘馆、秋爽斋院中各一组；
 //       稻香村鸡鸭鹅（ART_BIBLE；第十七回"未免勾引起我归农之意"）。
+// 第 3 轮（props）：
+//   点灯     月夜方案（schemeOf === 'moon'）点亮全部羊角灯 / 纱灯 / 宫灯（mats.js LAMP），画面里最近的 4 盏灯下各一个不投影的点光；
+//            第七十五回中秋凸碧山庄"月明灯彩，人气香烟"；凹晶溪馆前檐每间补挂一盏羊角灯（镜头 13 的一串暖灯）。
+//   lion     另消费两府大门的石狮（mansions 推 kind 'lion'）：第三回"街北蹲着两个大石狮子，三间兽头大门"。
+//            kind 'hou' | 'chi'：牌坊柱顶望天吼（第十七回玉石牌坊"龙蟠螭护，玲珑凿就"），SDF 烘焙件。
+//   mounting_block 上马石（府门前成对，踏步朝门的中线）。
+//   凹晶馆两个湘妃竹墩：第七十六回"二人遂在两个湘妃竹墩上坐下。只见天上一轮皓月，池中一轮水月"。
+//   对联 style 'pearl'（黑漆嵌蚌）：第三十八回藕香榭"柱上挂的黑漆嵌蚌的对子"（plaque.js）。
 // 全部实例化（InstSet），每次 applyShot 按投影像素选 LOD；写入 engine.registry.props。
 import * as THREE from 'three';
 import { M } from '../props/geo.js';
 import { InstSet } from '../props/lod.js';
 import { stoneLantern, palaceLantern } from '../props/lantern.js';
 import { tripod, censer, crane, vat, sundial, jialiang, deer } from '../props/bronze.js';
-import { lionGeometry } from '../props/lion.js';
+import { lionGeometry, houGeometry } from '../props/lion.js';
 import { xumizuo } from '../props/parts.js';
 import { Parts } from '../props/geo.js';
 import { buildPlaques, buildStoneInscriptions } from '../props/plaque.js';
-import { hornLantern, gauzeLantern, parrotStand, birdCage, stoneTableSet, chicken, duck, goose } from '../props/garden.js';
+import { hornLantern, gauzeLantern, parrotStand, birdCage, stoneTableSet, chicken, duck, goose, mountingBlock, bambooStool } from '../props/garden.js';
 import * as L from '../world/layout.js';
 import { BOATS } from '../props/boat.js';
+import { LAMP } from '../props/mats.js';
+import { schemeOf } from '../world/looks.js';
 import { headingToRotY } from '../world/layout.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
 
@@ -57,6 +67,18 @@ async function lionLevels(sex) {
     // 归一化：总高 = 0.95 + 1.25
     for (const p of parts) p.geo.scale(1 / 2.2, 1 / 2.2, 1 / 2.2);
     out.push({ parts, px: pxs[lod] });
+  }
+  return out;
+}
+
+/** 望天吼：SDF 兽身（石材），总高 1 */
+async function houLevels() {
+  const out = [];
+  const pxs = [90, 20, 3];
+  for (let lod = 0; lod < 3; lod++) {
+    const g = (await houGeometry(lod)).clone();
+    g.scale(1 / 1.15, 1 / 1.15, 1 / 1.15);
+    out.push({ parts: [{ key: 'hanbaiyu', geo: g }], px: pxs[lod] });
   }
   return out;
 }
@@ -93,6 +115,7 @@ export async function build(engine) {
   const hornL = mk('hornLantern', levels(hornLantern, [40, 10, 2.5]), { cast: true });
   const gauzeL = mk('gauzeLantern', levels(gauzeLantern, [40, 10, 2.5]), { cast: true });
   const stoneLanternSlots = [];
+  const lamps = [];   // 灯心位置（点灯时挑几盏放点光）
   const XQ = L.SITES.xingqin, xqIn = (x, z) => Math.abs(x - XQ.center[0]) < XQ.extent[0] + 8 && Math.abs(z - XQ.center[1]) < XQ.extent[1] + 8;
   const hash = (t) => { let h = 7; for (const ch of String(t)) h = (h * 31 + ch.codePointAt(0)) % 9973; return h; };
   for (const s of S.lantern || []) {
@@ -109,11 +132,30 @@ export async function build(engine) {
       // arch-cn 殿堂檐下挂点（y = 檐下 0.6 m）：吊点在檐口下
       const [x, y, z] = s.pos;
       if (/稻香村|芦雪庵/.test(s.tag || '')) continue;               // 茅屋村居不挂灯
-      if (s.kind === 'palace' || (!TEST && !s.kind && xqIn(x, z))) { const h = 0.95; hangL.add(place(x, y + 0.55, z, s.facing, h), h); continue; }
+      if (s.kind === 'palace' || (!TEST && !s.kind && xqIn(x, z))) { const h = 0.95; hangL.add(place(x, y + 0.55, z, s.facing, h), h); lamps.push([x, y + 0.55 - h * 0.5, z]); continue; }
       // 园居：羊角灯为主；怡红院、缀锦楼、蓼风轩一带挂红纱灯（按建筑名定，确定性）
       const gauze = s.kind === 'gauze' || (s.kind !== 'horn' && (/怡红|缀锦楼|蓼风|暖香/.test(s.tag || '') || hash(s.tag) % 7 === 1));
       const h = gauze ? 0.9 : 0.82;
       (gauze ? gauzeL : hornL).add(place(x, y + 0.55, z, s.facing, h), h);
+      lamps.push([x, y + 0.55 - h * 0.45, z]);
+    }
+  }
+  // 月夜一串暖灯（第 3 轮）：凹晶溪馆前檐两角的灯位之间每间补挂一盏羊角灯（第七十五回中秋"月明灯彩"），
+  // 镜头 13 里馆前一排暖灯映在池中。两角灯位来自 arch-cn（同 tag、同高、同朝向）。
+  for (const tag of LAMP_STRING) {
+    const two = (S.lantern || []).filter((s) => s.tag === tag && !s.kind);
+    for (let i = 0; i < two.length; i++) for (let j = i + 1; j < two.length; j++) {
+      const a = two[i], b = two[j];
+      if (Math.abs(a.pos[1] - b.pos[1]) > 0.05 || Math.abs((a.facing ?? 0) - (b.facing ?? 0)) > 1) continue;
+      const span = Math.hypot(a.pos[0] - b.pos[0], a.pos[2] - b.pos[2]);
+      if (span > 30) continue;
+      const n = Math.max(1, Math.round(span / 3.2) - 1);
+      for (let k = 1; k <= n; k++) {
+        const t = k / (n + 1), x = a.pos[0] + (b.pos[0] - a.pos[0]) * t, z = a.pos[2] + (b.pos[2] - a.pos[2]) * t, y = a.pos[1];
+        const h = 0.82;
+        hornL.add(place(x, y + 0.55, z, a.facing, h), h);
+        lamps.push([x, y + 0.55 - h * 0.45, z]);
+      }
     }
   }
 
@@ -122,7 +164,9 @@ export async function build(engine) {
   for (const s of S.lion || []) {
     // 大观园：只有省亲别墅宫门（行宫）设石狮；arch-cn 各殿、正门发布的狮位一概不放（见文件头）。
     // 景区若确需石狮，可推 kind: 'force'。
-    if (!(s.tag === '宫门' || s.kind === 'force' || (TEST && s.site === 't'))) continue;
+    // 第 3 轮：两府大门（mansions 推 kind 'lion'，tag 荣国府大门 / 宁国府大门）——第三回"街北蹲着两个大石狮子"。
+    if (s.kind === 'hou' || s.kind === 'chi') continue;   // 望天吼另行处理
+    if (!(s.tag === '宫门' || s.kind === 'force' || s.kind === 'lion' || (TEST && s.site === 't'))) continue;
     lionSlots.push(s);
   }
   // 第 6 轮：arch-cn 近、远两套建筑各发一次狮位（台阶宽不同），同一座殿前会出现内外两对、四只一排
@@ -164,6 +208,37 @@ export async function build(engine) {
       const h = 2.2 * Math.max(0.8, Math.min(1.4, s.size ?? 1));
       if (DBG) console.log(`[props] lion ${s.site}/${s.building ?? s.tag} ${x.toFixed(1)},${z.toFixed(1)} f=${s.facing}`);
       (male ? lionM : lionF).add(place(x, groundY(s), z, s.facing, h), h);
+    }
+  }
+
+  // ------------------------------------------------------------------ 望天吼（牌坊柱顶石兽）：slots.lion kind 'hou' | 'chi'
+  // 挂点 pos = 柱顶云冠顶面中心，facing = 兽面朝向，size = 兽高（米，缺省 1.0）。不占地、不避让。
+  const houSlots = (S.lion || []).filter((s) => s.kind === 'hou' || s.kind === 'chi');
+  if (houSlots.length) {
+    const houSet = mk('hou', await houLevels());
+    for (const s of houSlots) { const h = s.size ?? 1.0; houSet.add(place(s.pos[0], s.pos[1], s.pos[2], s.facing, h), h); }
+  }
+
+  // ------------------------------------------------------------------ 上马石：slots.mounting_block（府门前成对）
+  // 长边顺门面，踏步一端朝向门的中线（成对时按配对的另一块判定；单块时踏步朝 -x 局部）。
+  const mbSlots = S.mounting_block || [];
+  if (mbSlots.length) {
+    const mbSet = mk('mountingBlock', levels(mountingBlock, [50, 10, 2.5]));
+    for (const s of mbSlots) {
+      const [x, , z] = s.pos;
+      let mate = null, md = 40;
+      for (const o of mbSlots) { if (o === s) continue; const d = Math.hypot(o.pos[0] - x, o.pos[2] - z); if (d < md) { md = d; mate = o; } }
+      const f = (s.facing ?? 180) * D2R;
+      const ry = headingToRotY(s.facing ?? 180);
+      // 局部 -x（踏步端）在世界中的方向
+      const lx = [-Math.cos(ry), Math.sin(ry)];
+      let flip = false;
+      if (mate) flip = (mate.pos[0] - x) * lx[0] + (mate.pos[2] - z) * lx[1] < 0;
+      void f;
+      const h = 0.66 * (s.size ?? 1);
+      if (!free(x, z, 0.6)) continue;
+      claim(x, z, 0.6);
+      mbSet.add(place(x, groundY(s), z, (s.facing ?? 180) + (flip ? 180 : 0), h), h);
     }
   }
 
@@ -324,6 +399,27 @@ export async function build(engine) {
     tableSet.add(place(x, gy, z, f, 0.8), 0.8);
   }
 
+  // ------------------------------------------------------------------ 凹晶馆两个湘妃竹墩（第七十六回联诗）：前檐两角灯位的中点向内 1.1 m，
+  // 左右相距 1.2 m；落在向下拾取到的台明 / 地板上（拾不到就不放）。
+  const stoolSet = mk('bambooStool', levels(bambooStool, [40, 10, 2.5]));
+  if (!TEST) for (const tag of ['凹晶溪馆']) {
+    const two = (S.lantern || []).filter((s) => s.tag === tag && !s.kind).slice(0, 2);
+    if (two.length < 2) continue;
+    const [a, b] = two;
+    const f = (a.facing ?? 180) * D2R, dir = [Math.sin(f), -Math.cos(f)], right = [dir[1], -dir[0]];
+    const cx = (a.pos[0] + b.pos[0]) / 2 - dir[0] * 1.1, cz = (a.pos[2] + b.pos[2]) / 2 - dir[1] * 1.1;
+    if (!pickList) surfaceY(cx, cz);
+    for (const sg of [-1, 1]) {
+      const x = cx + right[0] * sg * 0.6, z = cz + right[1] * sg * 0.6;
+      _ray.set(new THREE.Vector3(x, a.pos[1] - 0.4, z), new THREE.Vector3(0, -1, 0));
+      _ray.far = 6;
+      const hit = _ray.intersectObjects(pickList, false)[0];
+      if (DBG) console.log(`[props] 竹墩 ${tag} ${x.toFixed(1)},${z.toFixed(1)} hit=${hit ? hit.point.y.toFixed(2) + ' ' + hit.object.name : '无'}`);
+      if (!hit) continue;
+      stoolSet.add(place(x, hit.point.y, z, (a.facing ?? 180) + sg * 20, 0.46), 0.46);
+    }
+  }
+
   // ------------------------------------------------------------------ 稻香村鸡鸭鹅
   const fowl = {
     hen: mk('hen', levels((l) => chicken(l, 'hen'), [36, 9, 2.5])),
@@ -408,7 +504,7 @@ export async function build(engine) {
     const mesh = engine.registry.cuizhang?.mesh;
     if (!mesh) continue;
     s.depth = stoneDepth(mesh, s);
-    if (DBG && s.depth) console.log(`[props] 石刻"${s.text}"贴面：${s.depth.hits}/${s.depth.nx * s.depth.ny} 点命中，深度 ${s.depth.min.toFixed(2)}…${s.depth.max.toFixed(2)} m`);
+    if (DBG && s.depth) console.log(`[props] 石刻"${s.text}"贴面：${s.depth.hits}/${(s.depth.nx + 1) * (s.depth.ny + 1)} 点命中，深度 ${s.depth.min.toFixed(2)}…${s.depth.max.toFixed(2)} m${s.depth.flat ? `（平整立面，抬 ${(s.depth.lift * 100).toFixed(1)} cm）` : ''}`);
   }
   const plaques = buildPlaques(plaqueSlots);
   root.add(plaques.group);
@@ -417,14 +513,78 @@ export async function build(engine) {
 
   for (const set of Object.values(sets)) set.attach(engine, root);
   engine.add(root);
+  const lampCtl = lampLights(engine, root, lamps);
   for (const [k, set] of Object.entries(sets)) if (set.count) stats[k] = set.count;
   stats.plaque = plaques.count;
   stats.stone = stones.count;
   const ms = Math.round(performance.now() - t0);
-  engine.registry.props = { stats, sets, plaques: plaques.texts, buildMs: ms };
+  engine.registry.props = { stats, sets, plaques: plaques.texts, buildMs: ms, lamps: lampCtl };
   let tris = plaques.tris + stones.tris;
   for (const set of Object.values(sets)) tris += set.tris();
   console.log(`[props] built in ${ms} ms (${q.name}); ${JSON.stringify(stats)}; shot tris ${(tris / 1e3).toFixed(0)}k`);
+}
+
+// ------------------------------------------------------------------ 点灯（按镜头的光照方案）
+// schemeOf(shot.id)：'moon' 点亮全部灯笼（绢面 / 角片自发光，mats.js LAMP），并在画面里最近的几盏灯下各放一个
+// 不投影的点光（灯下柱面、台明、栏杆一圈暖光）；'day' / 'snow' 熄灯、点光隐藏。切换只改 uniform 与 visible，可逆、确定。
+// 点光数固定（MAX_LAMP_LIGHTS），只在月夜镜头可见：白天镜头的着色器程序与不加点光时相同。
+const MAX_LAMP_LIGHTS = 4;
+const LAMP_RGB = [1.0, 0.62, 0.28];
+// 灯面自发光强度：look 约定 6–12，但镜头 13 的调色（曝光 2.0 + 自动色阶把 p98 推到 205）下 ≥ 1 的发光面都被压成纯白、
+// 失去暖色；0.8 时灯面仍读得出蜜黄 / 橘红。若 look 降曝光，改这里或用 registry.props.lamps.set({ emissive })。
+const LAMP_E = 0.8;
+const LAMP_I = 6;
+const LAMP_STRING = ['凹晶溪馆'];
+function lampLights(engine, root, lamps) {
+  const lights = [];
+  for (let i = 0; i < MAX_LAMP_LIGHTS; i++) {
+    const l = new THREE.PointLight(new THREE.Color(...LAMP_RGB), 0, 9, 2);
+    l.castShadow = false;
+    l.visible = false;
+    l.name = 'props-lamp-light-' + i;
+    root.add(l);
+    lights.push(l);
+  }
+  const P = engine.params;
+  const emis = Number(P?.get?.('lampE')) || LAMP_E;   // 开发参数：灯面自发光强度
+  const pint = Number(P?.get?.('lampI')) || LAMP_I;   // 开发参数：点光强度（坎德拉）
+  const rgb = (P?.get?.('lampRGB') || '').split(',').map(Number);
+  if (rgb.length === 3 && rgb.every(Number.isFinite)) { LAMP_RGB.splice(0, 3, ...rgb); for (const l of lights) l.color.setRGB(...rgb); }
+  let emisV = emis, pintV = pint;
+  const v = new THREE.Vector3();
+  const apply = (shot) => {
+    const sc = schemeOf(shot?.id);
+    const on = sc === 'moon';
+    LAMP.uLampOn.value = on ? 1 : 0;
+    LAMP.uLampColor.value.set(...LAMP_RGB).multiplyScalar(emisV);
+    for (const l of lights) { l.visible = false; l.intensity = 0; }
+    if (!on || !lamps.length) return;
+    const cam = engine.camera;
+    cam.updateMatrixWorld(true);
+    const cand = [];
+    for (const p of lamps) {
+      v.set(p[0], p[1], p[2]);
+      const d = v.distanceTo(cam.position);
+      if (d > 70) continue;
+      v.project(cam);
+      if (v.z > 1 || Math.abs(v.x) > 1.15 || Math.abs(v.y) > 1.15) continue;
+      cand.push([d, p]);
+    }
+    cand.sort((a, b) => a[0] - b[0] || a[1][0] - b[1][0] || a[1][2] - b[1][2]);
+    cand.slice(0, lights.length).forEach(([, p], i) => {
+      const l = lights[i];
+      l.position.set(p[0], p[1] - 0.1, p[2]);
+      l.intensity = pintV;
+      l.color.setRGB(...LAMP_RGB);
+      l.visible = true;
+    });
+  };
+  engine.onShot(apply);
+  return {
+    count: lamps.length, lights,
+    /** 运行时调灯：{ emissive, light, rgb }（下一次 applyShot 起生效） */
+    set(o = {}) { if (o.emissive != null) emisV = o.emissive; if (o.light != null) pintV = o.light; if (o.rgb) LAMP_RGB.splice(0, 3, ...o.rgb); },
+  };
 }
 
 // ------------------------------------------------------------------ 石刻贴面深度
@@ -448,9 +608,10 @@ function stoneDepth(mesh, s) {
     if (x1 < -mx || x0 > mx || y1 < -my || y0 > my || z1 < Z1 || z0 > Z0) continue;
     tris.push(v[0].x, v[0].y, v[0].z, v[1].x, v[1].y, v[1].z, v[2].x, v[2].y, v[2].z);
   }
-  // 沿 -z 的射线与三角形求交（二维重心坐标），取最靠前（z 最大）的交点
+  // 沿 -z 的射线与三角形求交（二维重心坐标）。第 3 轮：镜面石已是平整立面（terrain-water cz7），挂点就在石面上——
+  // 优先取挂点平面 −0.5…+0.6 m 窗口内最靠前的交点（石面前更远处的藤蔓、散石不再把字"顶"出去），窗口内没有时才取最靠前的交点。
   const zAt = (px, py) => {
-    let best = -Infinity;
+    let best = -Infinity, near = Infinity;
     for (let i = 0; i < tris.length; i += 9) {
       const ax = tris[i], ay = tris[i + 1], bx = tris[i + 3], by = tris[i + 4], cx = tris[i + 6], cy = tris[i + 7];
       const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
@@ -461,8 +622,9 @@ function stoneDepth(mesh, s) {
       if (l1 < 0 || l2 < 0 || l3 < 0) continue;
       const z = l1 * tris[i + 2] + l2 * tris[i + 5] + l3 * tris[i + 8];
       if (z > best && z < Z0) best = z;
+      if (z > -0.5 && z < 0.6 && (!Number.isFinite(near) || z > near)) near = z;
     }
-    return best;
+    return Number.isFinite(near) ? near : best;
   };
   const z = new Float32Array((NX + 1) * (NY + 1));
   let hits = 0, min = Infinity, max = -Infinity;
@@ -472,6 +634,37 @@ function stoneDepth(mesh, s) {
     if (Number.isFinite(zz)) { hits++; min = Math.min(min, zz); max = Math.max(max, zz); }
   }
   if (!hits) return null;
+  // 平整立面判定：对命中点做最小二乘平面拟合 z = a + b·x + c·y；九成以上的点残差 < 5 cm → 整块按这个平面贴
+  // （字不随个别三角形起伏；石面略有俯仰也能贴合）
+  {
+    const pts = [];
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+      const v = z[j * (NX + 1) + i];
+      if (Number.isFinite(v)) pts.push([-w / 2 + (w * i) / NX, -h / 2 + (h * j) / NY, v]);
+    }
+    // 正规方程 3×3（克拉默法则）
+    let n = 0, sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0;
+    for (const [x, y, v] of pts) { n++; sx += x; sy += y; sz += v; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * v; syz += y * v; }
+    const det3 = (a) => a[0] * (a[4] * a[8] - a[5] * a[7]) - a[1] * (a[3] * a[8] - a[5] * a[6]) + a[2] * (a[3] * a[7] - a[4] * a[6]);
+    const A = [n, sx, sy, sx, sxx, sxy, sy, sxy, syy], D = det3(A);
+    if (Math.abs(D) > 1e-9) {
+      const a = det3([sz, sx, sy, sxz, sxx, sxy, syz, sxy, syy]) / D;
+      const b = det3([n, sz, sy, sx, sxz, sxy, sy, syz, syy]) / D;
+      const c = det3([n, sx, sz, sx, sxx, sxz, sy, sxy, syz]) / D;
+      const res = pts.map(([x, y, v]) => v - (a + b * x + c * y));
+      const good = res.filter((r) => Math.abs(r) < 0.05).length;
+      if (good >= 0.9 * (NX + 1) * (NY + 1)) {
+        // 石面有细麻点（体素噪声，±2–4 cm）：平面抬到命中点残差的上沿，字面整体浮在麻点之上
+        const lift = Math.min(0.06, Math.max(0, ...res.filter((r) => Math.abs(r) < 0.05)));
+        let mn = Infinity, mxz = -Infinity;
+        for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+          const v = a + lift + b * (-w / 2 + (w * i) / NX) + c * (-h / 2 + (h * j) / NY);
+          z[j * (NX + 1) + i] = v; mn = Math.min(mn, v); mxz = Math.max(mxz, v);
+        }
+        return { nx: NX, ny: NY, z, hits, min: mn, max: mxz, flat: true, lift };
+      }
+    }
+  }
   // 没命中的点（石隙）：取同行 / 同列最近命中点的平均
   for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
     const k = j * (NX + 1) + i;
@@ -595,6 +788,13 @@ export async function test(engine) {
   add('plaque', { pos: [-8.2, 2.0, -1.0], facing: 180, size: [0.4, 3.2], kind: 'couplet', text: '天地启宏慈，赤子苍头同感戴', style: 'blue' });
   add('plaque', { pos: [-13.2, 1.3, -1.0], facing: 180, size: [2.1, 1.4], kind: 'stone', text: '曲径通幽' });
   add('plaque', { pos: [-11.6, 1.9, -1.0], facing: 180, size: [0.8, 2.2], text: '天仙宝境', style: 'blue' });   // 竖匾（高 > 宽自动竖写）
+  // 第 3 轮：黑漆嵌蚌对联；上马石一对、望天吼、湘妃竹墩（x 18–27 一排）
+  add('plaque', { pos: [-7.0, 1.7, -1.0], facing: 180, size: [0.3, 2.1], wrapR: 0.17, kind: 'couplet', text: '芙蓉影破归兰桨', style: 'pearl' });
+  add('plaque', { pos: [-6.2, 1.7, -1.0], facing: 180, size: [0.3, 2.1], kind: 'couplet', text: '菱藕香深写竹桥', style: 'pearl' });
+  add('mounting_block', { pos: [18, 0, 0], facing: 180, tag: '上马石' });
+  add('mounting_block', { pos: [21, 0, 0], facing: 180, tag: '上马石' });
+  add('lion', { pos: [23.4, 0, 0], facing: 180, size: 1.0, kind: 'hou' });
+  add('lion', { pos: [24.8, 0, 0], facing: 150, size: 1.0, kind: 'hou' });
   // 日晷 / 嘉量 / 太平缸 直接放
   TEST = true;
   await build(engine);
@@ -602,8 +802,9 @@ export async function test(engine) {
   R.sundial.add(place(10.5, 0, 0, 180, 2.1), 2.1);
   R.jialiang.add(place(12.5, 0, 0, 180, 2.0), 2.0);
   R.vat.add(place(14.5, 0, 0, 180, 1.0), 1.0);
+  R.bambooStool.add(place(26.4, 0, 0, 180, 0.46), 0.46); R.bambooStool.add(place(27.1, 0, 0.3, 200, 0.46), 0.46);
   [['rooster', 0.2, 5.6, 160, 0.5], ['hen', 0.9, 6.2, 220, 0.42], ['duck', 1.7, 5.7, 200, 0.33], ['goose', 2.6, 6.1, 150, 0.7]].forEach(([k, x, z, f, h]) => R[k].add(place(x, 0, z, f, h), h));
-  for (const k of ['sundial', 'jialiang', 'vat', 'rooster', 'hen', 'duck', 'goose']) { if (!R[k].meshes.length) R[k].attach(engine, engine.scene.getObjectByName('props')); else R[k].update(engine.camera, engine.height); }
+  for (const k of ['sundial', 'jialiang', 'vat', 'rooster', 'hen', 'duck', 'goose', 'bambooStool']) { if (!R[k].meshes.length) R[k].attach(engine, engine.scene.getObjectByName('props')); else R[k].update(engine.camera, engine.height); }
   void set;
   return {
     views: [
@@ -619,6 +820,9 @@ export async function test(engine) {
       { pos: [-3.5, 1.9, 10.5], target: [-3.5, 1.0, 6], fov: 50 },  // 9 园居陈设：鹦鹉架、鸟笼、羊角灯、纱灯、石桌、家禽
       { pos: [-10.8, 1.8, 4.2], target: [-10.8, 1.6, -1], fov: 50 },// 10 对联、石刻
       { pos: [-7.8, 1.9, 7.6], target: [-7.8, 1.75, 6], fov: 40 },  // 11 鹦鹉架、鸟笼近景
+      { pos: [-6.6, 1.8, 1.6], target: [-6.6, 1.7, -1], fov: 45 },  // 12 黑漆嵌蚌对联
+      { pos: [22.6, 1.9, 5.2], target: [22.6, 0.6, 0], fov: 45 },   // 13
+      { pos: [24.1, 1.3, 2.4], target: [24.1, 0.65, 0], fov: 40 },  // 14 望天吼近景 上马石、望天吼、湘妃竹墩
     ],
   };
 }

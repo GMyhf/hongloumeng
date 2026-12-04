@@ -9,6 +9,10 @@
 // 第 2 轮：蔷薇架顶水平藤（horizontal:true，带花，第十七回"满架蔷薇、宝相"）；攀石藤按射线贴合叠石面；
 //   芦苇丛混入红蓼（第七十九回"蓼花苇叶"），远景抽稀；蘅芜苑院内不撒野花，异草只有叶、红果（"或实若丹砂"）、
 //   小黄花（"或花如金桂"）（第十七回"一株花木也无"）；土山坡上春花灌丛（黄刺玫、野蔷薇）与山花。
+// 第 3 轮：季相按镜头切换（world/looks.js schemeOf）——雪景（第四十九回"一夜大雪"）野花、牡丹、地被藏起，草与芦苇换枯黄；
+//   月夜（第七十六回中秋）花去掉、山坡花灌丛换只叶的几何。翠嶂（第十七回"白石崚嶒……上面苔藓成斑，藤萝掩映"）石面藤约四成
+//   换成紫藤（叶大、垂藤成帘、淡紫花序）；主山南坡（镜头 10）灌丛加密放大，空当里成丛野草。
+//   叶片材质 centroid 插值：修掉第 2 轮的黄绿"萤火虫"亮点与 hs1 的 NaN 紫斑（MSAA 外插，见 flora/foliage.js）。
 // 全部实例化（props/lod.js 的 InstSet），每次 applyShot 按投影像素选 LOD；构建后写 engine.registry.flora。
 // 贴地：flora/surface.js 俯视渲染各模块已建好的顶面（铺地、台基、地形），按 96 m 瓦片懒加载。
 import * as THREE from 'three';
@@ -27,6 +31,7 @@ import { headingToRotY } from '../world/layout.js';
 import { SHOTS } from '../world/shots.js';
 import * as Lay from '../world/layout.js';
 import { RNG } from '../core/rng.js';
+import { schemeOf } from '../world/looks.js';
 
 const D2R = Math.PI / 180;
 let MATS = null;
@@ -39,8 +44,10 @@ function floraMats() {
     // 第 1 轮：藤叶（薜荔、藤萝）——革质略有光泽，透光弱于草
     vine: leafMaterial({ name: 'flora-vine', kind: 'ivy', midrib: 0.5, top: [1, 1, 1], under: [0.85, 0.9, 0.8], trans: [0.3, 0.32, 0.1], roughTop: 0.5, roughUnder: 0.8, specTop: 0.3, specUnder: 0.1 }),
     depth: swayDepthMaterial(),
+    // 第 3 轮：雪景枯草（第四十九、五十回）——同一批几何，顶点色的青绿换算成枯黄（芦苇、杂草、狗尾草），按镜头换材质
+    herbDry: leafMaterial({ name: 'flora-herb-dry', kind: 'grass', midrib: 0.3, top: [2.3, 1.05, 1.7], under: [2.0, 1.0, 1.5], trans: [0.22, 0.18, 0.06], roughTop: 0.8, roughUnder: 0.85, specTop: 0.1, specUnder: 0.06 }),
   };
-  for (const m of [MATS.herb, MATS.moss, MATS.vine]) m.userData.isFoliage = true;
+  for (const m of [MATS.herb, MATS.moss, MATS.vine, MATS.herbDry]) m.userData.isFoliage = true;
   return MATS;
 }
 
@@ -71,10 +78,14 @@ function library(q) {
   L.vineHang = [0, 1].map((i) => [GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: det }), GD.vineWall(R('vh' + i), { w: 1.5, h: 1.5, hang: 4, depth: 0.12, detail: 0.3 })]);
   // 第 2 轮：蔷薇宝相（带花的藤片，架顶与架柱）
   L.vineRose = [0, 1, 2].map((i) => [GD.vineWall(R('vr' + i), { w: 1.5, h: 1.5, flowers: 0.13, detail: det }), GD.vineWall(R('vr' + i), { w: 1.5, h: 1.5, flowers: 0.13, detail: 0.3 })]);
+  // 第 3 轮：翠嶂"藤萝掩映"——紫藤（叶放大 1.5 倍、主藤加密、垂藤成帘，暮春淡紫花序下垂），远看成片
+  L.vineWis = [0, 1].map((i) => [GD.vineWall(R('vwis' + i), { w: 1.5, h: 1.5, leafK: 1.5, dens: 1.2, flowers: 0.05, flowerKind: 'wisteria', detail: det }), GD.vineWall(R('vwis' + i), { w: 1.5, h: 1.5, leafK: 1.5, dens: 1.2, flowers: 0.05, flowerKind: 'wisteria', detail: 0.3 })]);
+  L.vineWisHang = [0, 1].map((i) => [GD.vineWall(R('vwish' + i), { w: 1.5, h: 1.5, hang: 6, hangLen: [0.8, 1.7], depth: 0.14, leafK: 1.4, flowers: 0.06, flowerKind: 'wisteria', detail: det }), GD.vineWall(R('vwish' + i), { w: 1.5, h: 1.5, hang: 6, hangLen: [0.8, 1.7], depth: 0.14, leafK: 1.4, flowers: 0.06, flowerKind: 'wisteria', detail: 0.3 })]);
   L.vineRoseHang = [0, 1].map((i) => [GD.vineWall(R('vrh' + i), { w: 1.5, h: 1.5, hang: 5, depth: 0.12, flowers: 0.1, detail: det }), GD.vineWall(R('vrh' + i), { w: 1.5, h: 1.5, hang: 5, depth: 0.12, flowers: 0.1, detail: 0.3 })]);
   L.polygonum = [0, 1].map((i) => [GD.polygonumClump(R('pg' + i), { h: 1.15 + i * 0.3, r: 0.22 + i * 0.06, stems: 5 + i * 2, detail: det }), GD.polygonumClump(R('pg' + i), { h: 1.15 + i * 0.3, r: 0.22 + i * 0.06, stems: 5 + i * 2, detail: 0.3 })]);
-  // 白花变体换种子 'hs1w'：原 'hs1' 的某片几何在镜头 10 的屏幕尺寸下着色出 NaN，经 bloom 晕成一团黑紫斑（原因未查清，见 docs/rounds/round2/flora.md）
-  L.hillShrub = ['yellow', 'white', 'leaf', 'yellow'].map((k, i) => [GD.hillShrub(R('hs' + i + (i === 1 ? 'w' : '')), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: det }), GD.hillShrub(R('hs' + i + (i === 1 ? 'w' : '')), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: 0.3 })]);
+  // 第 3 轮：白花变体恢复原种子 'hs1'。第 2 轮镜头 10 的黑紫斑（NaN）根因是多重采样下细叶片的 varying 外插（法线外插过零），
+  // 已在 flora/foliage.js 的 leafMaterial 里改为 centroid 插值修掉，不再靠换种子绕开
+  L.hillShrub = ['yellow', 'white', 'leaf', 'yellow'].map((k, i) => [GD.hillShrub(R('hs' + i), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: det }), GD.hillShrub(R('hs' + i), { h: 1.0 + (i % 3) * 0.25, r: 0.7 + (i % 2) * 0.25, kind: k, detail: 0.3 })]);
   // 香草：0 紫 1 白 2 金 3 红；第 2 轮加 4 红果（丹砂）、5 只叶
   const FCOL = ['purple', 'white', 'gold', 'red', 'berry', 'none'];
   L.herbF = FCOL.map((c, i) => [GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: det }), GD.herbFragrant(R('hf' + i), { h: 0.42 + i * 0.05, r: 0.2 + i * 0.02, flower: c, detail: 0.3 })]);
@@ -482,6 +493,7 @@ export async function build(engine) {
 
   // ------------------------------------------------------------------ 收尾
   for (const s of sets.sets.values()) s.attach(engine, root);
+  installSeasons(engine, sets, FM, lib);
   for (const s of Object.values(potSets)) s.attach(engine, root);
   engine.add(root);
   let tris = 0, inst = 0;
@@ -489,6 +501,45 @@ export async function build(engine) {
   const ms = Math.round(performance.now() - t0);
   engine.registry.flora = { stats, instances: inst, surfaceTiles: surf.renders, buildMs: ms, surface: surf };
   console.log(`[flora] built in ${ms} ms (${q.name}; lib ${Math.round(tLib)} ms, ${surf.renders} surface tiles); ${inst} instances ${JSON.stringify(stats)}; shot tris ${(tris / 1e6).toFixed(2)}M`);
+}
+
+// ------------------------------------------------------------------ 第 3 轮：按镜头季相切换（可逆、确定性）
+// 雪景（第四十九、五十回，镜头 12）：暮春的花（野花、牡丹芍药、油菜花、秧苗、红蓼、蔷薇、香草的花）收起；
+//   杂草、狗尾草、芦苇、只叶香草换成枯黄（"芦雪广"四面枯苇）；落叶、车前莲座、蕨收起；苔藓与薜荔照旧（常绿）。
+// 月夜（第七十六回中秋，镜头 13）：春花收起，山坡春花灌丛换成只叶的那一种（荆条、酸枣）；芦苇、红蓼照旧（"蓼花苇叶"）。
+// 实现：InstSet 的 update 外面包一层——隐藏的组计数清零、不可见；换材质 / 换几何直接改各级 InstancedMesh。
+const SNOW_HIDE = /^(flower|peony|shaoyao|rape|rice|polygonum|rosette|litter|fern|vineRose|vineWis|vcolR|cabbage|scallion|herbF[0-4])/;
+const SNOW_DRY = /^(grass|foxtail|reed|herbF5)/;
+const MOON_HIDE = /^(flower|peony|shaoyao|rape|vineWis)/;
+function installSeasons(engine, sets, FM, lib) {
+  engine.patchMaterial?.(FM.herbDry);
+  const all = [...sets.sets.entries()];
+  const leafShrub = lib.hillShrub?.[2];
+  for (const [key, s] of all) {
+    const orig = s.update.bind(s);
+    s.update = (cam, H) => {
+      if (s.hidden) { for (const im of s.meshes) { im.count = 0; im.visible = false; } return; }
+      orig(cam, H);
+    };
+    // 各级原材质 / 原几何，切回暮春时复原
+    s.__mats = s.levels.map((L) => (L.meshes || []).map((im) => im.material));
+    s.__geos = s.levels.map((L) => (L.meshes || []).map((im) => im.geometry));
+  }
+  const apply = (sc) => {
+    for (const [key, s] of all) {
+      s.hidden = (sc === 'snow' && SNOW_HIDE.test(key)) || (sc === 'moon' && MOON_HIDE.test(key));
+      const dry = sc === 'snow' && SNOW_DRY.test(key);
+      // 月夜：开花的山坡灌丛（hillShrub0/1/3）换成只叶灌丛的几何（近景、中景两级）
+      const leafOnly = sc === 'moon' && /^hillShrub[013]$/.test(key) && leafShrub;
+      s.levels.forEach((L, li) => (L.meshes || []).forEach((im, pi) => {
+        im.material = dry ? FM.herbDry : s.__mats[li][pi];
+        im.geometry = leafOnly && leafShrub[li] ? leafShrub[li] : s.__geos[li][pi];
+      }));
+    }
+  };
+  const force = engine.params?.get?.('vegSeason');
+  // 注意：InstSet 的 onShot（props/lod.js updateAll）可能先于本钩子注册，这里设置完再按当前镜头重排一次
+  engine.onShot((shot) => { apply(force || schemeOf(shot?.id)); for (const [, s] of all) s.update(engine.camera, engine.height); });
 }
 
 // ------------------------------------------------------------------ 第 1 轮：藤萝、异草、田畦
@@ -530,6 +581,8 @@ async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD
     const nrm = [Math.sin(f), -Math.cos(f)], tx = [Math.cos(rotY), -Math.sin(rotY)];
     const [x0, y0, z0] = sl.pos;
     const rose = sl.flower === 'rose';
+    // 第 3 轮：翠嶂石面藤约四成是紫藤（"藤萝"），其余为常春藤类
+    const wis = !rose && sl.site === 'cuizhang' && rng.chance(0.4);
     if (sl.host === 'column') {
       const r = Math.max(0.06, w / 2);
       const key = (rose ? 'vcolR' : 'vcol') + Math.round(r * 50);
@@ -579,8 +632,8 @@ async function gardenSlots({ engine, S, sets, FM, root, rng, surf, IS_TEST, camD
       const top = j === ny - 1;
       const hang = sl.host === 'rock' ? top || rng.chance(0.3) : top && rng.chance(0.35);
       const lx = -w / 2 + (i + 0.5) * (w / nx);
-      const kind = hang ? (rose ? 'vineRoseHang' : 'vineHang') : rose ? 'vineRose' : 'vine';
-      const v = rng.int(0, hang ? 1 : 2), sgn = rng.sign() * rng.range(0.95, 1.05), syy = sy * rng.range(0.9, 1.05);
+      const kind = wis ? (hang ? 'vineWisHang' : 'vineWis') : hang ? (rose ? 'vineRoseHang' : 'vineHang') : rose ? 'vineRose' : 'vine';
+      const v = rng.int(0, hang || wis ? 1 : 2), sgn = rng.sign() * rng.range(0.95, 1.05), syy = sy * rng.range(0.9, 1.05);
       let x = x0 + tx[0] * lx + nrm[0] * off, z = z0 + tx[1] * lx + nrm[1] * off, y = y0 + j * U * sy;
       if (sl.host === 'rock' && fit.ok) {
         const r = fit.cell(x0 + tx[0] * lx, y + 0.5 * U * syy, z0 + tx[1] * lx, nrm, tx, U * sx, U * syy);
@@ -693,16 +746,33 @@ function hillShrubs({ engine, sets, rng, surf, IS_TEST, camD3, bump }) {
       // 成团：中尺度噪声（≈ 12–20 m 的灌丛团与草坡空地）
       const cl = 0.5 + 0.5 * Math.sin(x * 0.19 + Math.sin(z * 0.13) * 2.3) * Math.cos(z * 0.17 - x * 0.06);
       // 山花不再单撒（几厘米的花在 40 m 外只剩彩色噪点），春花都开在灌丛上
-      const pS = (0.16 + 0.9 * cl * cl * cl) * smooth01(hh, 0.8, 2.5);
+      // 第 3 轮：南坡（坡面朝 +z，向阳，镜头 10 正对）灌丛加密到约 3 倍、放大 1.4 倍，空当里成丛的野草（"佳木葱茏"的山脚）
+      const nS = HF.heightAt(x, z - 1.5) - HF.heightAt(x, z + 1.5);
+      const south = smooth01(nS / 3, 0.06, 0.25);
+      const pS = (0.16 + 0.9 * cl * cl * cl) * smooth01(hh, 0.8, 2.5) * (1 + 2.0 * south);
       const kf = clampN(1.2 - dC / 140, 0.3, 1);
       const r = rng.random();
+      if (r >= pS * kf && r < (pS + 0.55 * south) * kf && dC < 90) {
+        // 野草丛：3–6 簇放大的草 / 狗尾草挤成一团（单簇在 40 m 外看不见）
+        const y = surf.h(x, z);
+        if (!Number.isFinite(y) || Math.abs(y - g) > 0.2 || blocked(x, z, 0.6)) continue;
+        const n = rng.int(3, 6);
+        for (let k = 0; k < n; k++) {
+          const ax = x + rng.range(-0.7, 0.7), az = z + rng.range(-0.7, 0.7);
+          const ay = surf.h(ax, az);
+          if (!Number.isFinite(ay) || Math.abs(ay - heightAt(ax, az)) > 0.2) continue;
+          if (rng.chance(0.7)) put('grass', rng.int(2, 3), ax, ay - 0.02, az, rng.range(1.5, 2.0), 14, 2.5);
+          else put('foxtail', rng.int(0, 1), ax, ay - 0.02, az, rng.range(1.3, 1.6), 16, 2.5);
+        }
+        continue;
+      }
       if (r < pS * kf) {
         if (blocked(x, z, 0.9) || nearVeg(x, z)) continue;
         const y = surf.h(x, z);
         if (!Number.isFinite(y) || Math.abs(y - g) > 0.2) continue;   // 落在石头、台阶上（NaN 也挡掉）
         if (!(surf.normal(x, z, 0.8)[1] >= 0.72)) continue;   // 太陡
         const k = rng.random();
-        put('hillShrub', k < 0.36 ? 0 : k < 0.52 ? 3 : k < 0.72 ? 1 : 2, x, y - 0.04, z, rng.range(1.0, 1.5), 30, 5);
+        put('hillShrub', k < 0.36 ? 0 : k < 0.52 ? 3 : k < 0.72 ? 1 : 2, x, y - 0.04, z, rng.range(1.0, 1.5) * (1 + 0.4 * south), 30, 5);
       }
     }
   }

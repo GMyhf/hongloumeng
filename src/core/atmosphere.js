@@ -58,6 +58,10 @@ export const ATMO = {
   uMie: { value: new THREE.Vector3(0.76, 0.55, 0.8) },
   uAtmoTime: { value: 0 },
   uAtmoEnabled: { value: 1 },
+  // look r4（月夜）：压掉粗糙表面的直射镜面反射。x = 压掉的比例（0 = 关，白天；未注入该 uniform 的材质也是 0），
+  // y/z = 由 0 渐到 x 的粗糙度区间。低月逆光时 GGX 在草地、湿泥岸、树皮上算出接近镜面角的掠射高光（Fresnel 0.3、
+  // 1/(NL·NV) 放大，约为漫反射的 10 倍），镜头 13 左岸草坡因此一片灰白、像积雪；真实草被叶片相互遮挡，没有这层光泽。
+  uDirSpecRough: { value: new THREE.Vector3(0, 0.45, 0.8) },
 };
 
 export function atmoUniforms() { return { ...ATMO }; }
@@ -195,6 +199,8 @@ uniform sampler2D tCloudShadow;
 uniform vec4 uCloudShadowBox;
 uniform float uCloudShadow;
 uniform vec3 uCloudShadowFar;
+uniform vec3 uDirSpecRough;
+float cgDirSpecK(float r){ return uDirSpecRough.x > 0.0 ? 1.0 - uDirSpecRough.x * smoothstep(uDirSpecRough.y, uDirSpecRough.z, r) : 1.0; }
 float cgCloudShadow(){
   if ((uCloudShadow <= 0.0 && uCloudShadowFar.x <= 0.0) || uCloudShadowBox.w < 0.5) return 1.0;
   vec3 p = vAtmoWorldPos;
@@ -212,6 +218,7 @@ float cgCloudShadow(){
 }
 #else
 float cgCloudShadow(){ return 1.0; }
+float cgDirSpecK(float r){ return 1.0; }
 #endif
 `;
 
@@ -239,6 +246,10 @@ export function installCloudShadowChunk() {
   const key = 'light.color = directionalLight.color;';
   if (!lp.includes(key)) { console.warn('[atmosphere] lights_pars_begin changed: cloud shadows disabled'); return; }
   THREE.ShaderChunk.lights_pars_begin = CLOUD_SHADOW_GLSL + lp.replace(key, 'light.color = directionalLight.color * cgCloudShadow();');
+  // look r4：直射镜面反射按粗糙度压低（ATMO.uDirSpecRough，月夜用；默认关闭时乘 1.0）
+  const pp = THREE.ShaderChunk.lights_physical_pars_fragment, sk = 'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+  if (pp.includes(sk)) THREE.ShaderChunk.lights_physical_pars_fragment = pp.replace(sk, sk.replace(';', ' * cgDirSpecK( material.roughness );'));
+  else console.warn('[atmosphere] lights_physical_pars_fragment changed: uDirSpecRough disabled');
 }
 
 /** Set the sun direction (vector pointing toward the sun). */

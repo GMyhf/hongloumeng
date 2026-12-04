@@ -18,6 +18,7 @@ export const MODULE_ORDER = [
   'vegetation',   // 柳、竹、松柏、槐、梧桐、芭蕉、海棠、梨、桃杏、梅（避让 footprints）
   'flora',        // 草地、花卉、苔藓、菜畦稻田
   'props',        // 灯笼、石凳、船只、匾额对联
+  'snow',         // 雪景积雪层（镜头 12；着色器注入，按镜头切换）
   'clouds',       // 春日积云
 ];
 
@@ -110,4 +111,6 @@ export async function buildWorld(engine) {
     }
   }
   SHADOW_CULL.lodResolver = vegShadowResolver(engine);
+  // r3（night 请求）：月夜窗光的方案钩子原由水面模块顺带安装；只建部分模块（only= 不含 water）时也要有，这里显式装一次（幂等）
+  try { (await import('../core/night.js')).installNight(engine); } catch (e) { console.error('[world] installNight failed:', e.stack || e); }
 }

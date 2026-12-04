@@ -448,8 +448,11 @@ function applyScarps(x, z, h) {
   for (const S of SCARPS) {
     if (x < S.bb[0] || x > S.bb[2] || z < S.bb[1] || z > S.bb[3]) continue;
     const { u, d } = scarpLocal(S, x, z);
-    const lat = 1 - smoothstep(S.hl - 6, S.hl + 2, Math.abs(u));
+    let lat = 1 - smoothstep(S.hl - 6, S.hl + 2, Math.abs(u));
     if (lat <= 0 || d < -18 || d > 16) continue;
+    // 第 3 轮：穿坎石径处让开一道豁口（坎面在石径两侧 1.4–3.4 m 内缓回原坡，蹬道能上去）
+    if (S.path) lat *= smoothstep(1.4, 3.4, distPolyline(x, z, S.path).d);
+    if (lat <= 0) continue;
     const yF = scarpBase(S);
     const crest = 0.72 + 0.2 * Math.cos(u / S.hl * 2.2) + 0.1 * nHill.noise2(u / 6 + S.c[1], 4.2);
     const top = yF + S.H * crest * (0.55 + 0.45 * lat);
@@ -478,7 +481,7 @@ export function scarpLines(step = 1.0) {
       const dIn = S.bend * (1 - t * t) + 0.6 * nHill.noise2(u / 5 + S.c[0], 1.7);
       pts.push({ x: S.c[0] + S.tx * u - S.nx * dIn, z: S.c[1] + S.tz * u - S.nz * dIn, nx: S.nx, nz: S.nz });
     }
-    return { name: S.name, pts, yF: L.GROUND + scarpBase(S), H: S.H, az: S.az };
+    return { name: S.name, pts, yF: L.GROUND + scarpBase(S), H: S.H, az: S.az, ...(S.path ? { path: S.path } : {}) };
   });
 }
 
@@ -494,9 +497,9 @@ export const CUIZHANG = {
   path: [[-4, 15], [-3, 8.5], [-0.6, 4.5], [2, 0.8], [1.6, -3], [-1.4, -6.4], [-3.2, -10], [-2.6, -16]].map(([x, z]) => [_CZC[0] + x, _CZC[1] + z]),
   width: 2.2,
   /** 山洞（有顶）段：路线弧长比例 [起, 止] */
-  cave: [0.22, 0.6],
+  cave: [0.22, 0.72],   // 第 3 轮：洞延长到山脊之后（翠嶂改为整座横卧叠石，洞顶上就是山脊，北段石峡不再把山脊劈开）
   /** 叠石山体的局部范围（米）：x 半宽、南面 z、北面 z、峰顶高（地坪以上） */
-  extent: { hx: 28, zs: 8, zn: -13, top: 19 },   // 第 2 轮：加宽加高（镜头 1 里真正挡住园景）
+  extent: { hx: 28, zs: 8, zn: -13, top: 19.5 },   // 第 2 轮：加宽加高（镜头 1 里真正挡住园景）
 };
 const _CZ_BB = (() => { const xs = CUIZHANG.path.map((p) => p[0]), zs = CUIZHANG.path.map((p) => p[1]); return [Math.min(...xs) - 6, Math.min(...zs) - 6, Math.max(...xs) + 6, Math.max(...zs) + 6]; })();
 /** 曲径切口：返回切开后的地面上限（相对 GROUND）；远离时返回 Infinity */

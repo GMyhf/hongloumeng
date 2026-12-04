@@ -82,10 +82,10 @@ export function buildYihongCourt(engine, S) {
   // 自院门两侧沿前墙、侧墙北折，再东/西折接抱厦两山；靠墙一侧单面坐凳，院内一侧坐凳楣子
   const cx = hw - 1.6, cz = zF - 1.55, bzE = 3.4 * 2.5 + 0.9;
   for (const sx of [-1, 1]) {
-    S.corridor([[sx * 2.9, cz], [sx * cx, cz], [sx * cx, bzZ], [sx * bzE, bzZ]], {
+    ARCH.publishSlots(S.engine, S.corridor([[sx * 2.9, cz], [sx * cx, cz], [sx * cx, bzZ], [sx * bzE, bzZ]], {   // r3：发布廊下灯位
       width: 2.4, height: 2.75, bay: 3.1, columnColor: 'green', seats: 'both', painting: 'suzhi',
       guaLuoPattern: sx < 0 ? 'bujin' : 'deng', seatPattern: 'deng',
-    });
+    }));
   }
 
   // ---------------------------------------------------------------- 院中：蕉棠两植、山石

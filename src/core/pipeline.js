@@ -94,6 +94,12 @@ export const GRADE = {
   uLevelTarget: { value: uarr([9, 31, 103, 199, 236]) },
   // lookdev r4：自动曲线每段斜率上限（原写死 2.8）。暗部挤在一起的镜头（镜头 5：大片深色水面 + 松林）可放宽
   uLevelSlope: { value: 2.8 },
+  // look r3（月夜）：Purkinje 蓝移——暗处视觉由视杆细胞主导，红绿褪色、整体偏蓝。scene-linear、曝光之后：
+  // x = 强度（0 关闭，默认），y/z = 亮度（曝光后线性）从 y 起减弱、到 z 完全不作用（暖灯、亮窗保持本色）。
+  uPurkinje: { value: new THREE.Vector3(0, 0.08, 0.9) },
+  // look r3（雪景）：屏幕空间细雪。x = 每格有雪片的概率（0 关闭，默认），y = 雪片亮度（相对测光亮度），z = 雪片尺寸倍数。
+  // 三层（远小密、近大虚），位置由格网哈希决定（确定性，不随子帧抖动），略斜、竖向拉长（快门内下落）
+  uSnowfall: { value: new THREE.Vector3(0, 1.8, 1.0) },
   // ---- lookdev r2：屏幕空间 AO（只在 quality.ao 时启用；每个子帧随机旋转采样，累积后无噪点）
   //      强度、世界半径 = 视距 × uAoRadius（限制在 0.25–6 m），uAoFar 之外逐渐消失
   uAoStrength: { value: 0.55 },
@@ -247,8 +253,10 @@ export class Pipeline {
           vec4 n = texture2D(tNew, vUv);
           n.rgb = min(n.rgb, vec3(6.0e4)); // guard inf
           if (any(isnan(n.rgb))) n.rgb = vec3(0.0);
-          vec4 p = texture2D(tPrev, vUv);
-          gl_FragColor = mix(p, n, uW);
+          // perf r3（确定性）：第一个样本（uW = 1）直接写入，不读上一镜头留在乒乓缓冲里的内容。
+          // 原来 mix(p, n, 1.0) 在 Metal 上按 p + (n - p)·1 求值，与 n 差 1 ulp，结果随"上一个镜头画了什么"变化：
+          // 镜头 13 单渲与排在别的镜头之后渲染差 4 像素、镜头 1 在 13、12 之后差 6 像素（各差 1 个色阶）。
+          gl_FragColor = uW >= 1.0 ? n : mix(texture2D(tPrev, vUv), n, uW);
         }`,
       depthTest: false, depthWrite: false,
     });
@@ -349,7 +357,7 @@ export class Pipeline {
         uniform sampler2D tL0; uniform sampler2D tL2; uniform sampler2D tL4; uniform float uLtmOn;
         uniform vec2 uTx0; uniform vec2 uTx2; uniform vec2 uTx4;
         uniform float uLtmFine; uniform float uLtmMid; uniform float uLtmLarge; uniform float uLtmBase; uniform float uLtmClip; uniform float uLtmSigma; uniform float uLtmSky;
-        uniform vec2 uShoulder; uniform float uHighSat; uniform float uChanKnee;
+        uniform vec2 uShoulder; uniform float uHighSat; uniform float uChanKnee; uniform vec3 uPurkinje; uniform vec3 uSnowfall;
         uniform float uHueShift[8]; uniform float uHueSat[8]; uniform float uHueLum[8];
         uniform float uLut[${LUT_N + 1}]; uniform float uLevelsOn;
         float luma(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -382,6 +390,28 @@ export class Pipeline {
           return w > 1e-4 * w0 ? s / w : s0 / w0;
         }
         float softClip(float x, float t){ return t * tanh(x / t); }
+        vec3 gHash32(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+        // look r3：细雪覆盖度 0..1（屏幕空间，uv 高度为单位）
+        float snowfall(vec2 uv){
+          float a = 0.0;
+          vec2 q0 = vec2(uv.x * uRes.x / uRes.y, uv.y);
+          for (int L = 0; L < 3; L++) {
+            float fl = float(L);
+            float cell = mix(0.075, 0.018, fl * 0.5);                 // 近层格大、远层格小
+            vec2 q = q0 + vec2(q0.y * 0.18, 0.0);                     // 风：略斜
+            vec2 p = q / cell + vec2(fl * 17.3, fl * 7.1);
+            vec2 id = floor(p), f = fract(p);
+            vec3 h = gHash32(id + fl * 31.7);
+            if (h.x < uSnowfall.x) {
+              vec2 d = f - (0.2 + 0.6 * h.yz);
+              d.y *= 0.55;                                              // 竖向拉长（快门内下落）
+              float r = mix(0.06, 0.11, h.z) * uSnowfall.z * mix(1.0, 0.8, fl * 0.5);
+              float soft = mix(0.05, 0.6, fl * 0.5);                    // 近层虚（离焦），远层实
+              a += (1.0 - smoothstep(r * soft, r, length(d))) * mix(0.55, 1.0, h.y) * mix(0.55, 0.85, fl * 0.5);
+            }
+          }
+          return clamp(a, 0.0, 1.0);
+        }
         // OkLab (Björn Ottosson)
         vec3 lin2ok(vec3 c){
           vec3 lms = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005) * c;
@@ -474,8 +504,17 @@ export class Pipeline {
           }
           c = mix(c, bl, uBloom);
           if (uLensOn > 0.5) c += texture2D(tLens, vUv).rgb;
+          if (uSnowfall.x > 0.0) c = mix(c, vec3(mL * uSnowfall.y) * vec3(0.97, 0.99, 1.03), snowfall(vUv));
           float autoE = (uMeterOn > 0.5 && uAutoExpo > 0.0) ? clamp(pow(uAutoKey / mL, uAutoExpo), 0.5, 2.0) : 1.0;
           c *= uExposure * autoE * uWhiteBalance;
+          // look r3：Purkinje（视杆响应峰在 ~507 nm：红几乎不计、蓝绿权重高；结果染成月光冷蓝、亮度取视杆响应）
+          if (uPurkinje.x > 0.0) {
+            float Yp = luma(c);
+            float rod = dot(c, vec3(0.02, 0.62, 0.36));
+            vec3 nite = rod * vec3(0.55, 0.8, 1.35);
+            nite *= rod / max(luma(nite), 1e-5);              // 灰色 rod = Y；红暗、蓝相对亮
+            c = mix(c, nite, uPurkinje.x * (1.0 - smoothstep(uPurkinje.y, uPurkinje.z, Yp)));
+          }
           // vignette (scene-linear: behaves like lens fall-off)
           vec2 q = vUv - 0.5; q.x *= uRes.x / uRes.y;
           float v = smoothstep(uVignette.y * 1.25, uVignette.y * 0.3, length(q));
@@ -534,7 +573,8 @@ export class Pipeline {
 
   get target() { return this.sceneRT; }
 
-  begin() { this.count = 0; }
+  // perf r3（确定性）：乒乓累积缓冲每次从同一块开始写（原来 accIndex 跨渲染保留，写哪块取决于此前渲过几个样本）
+  begin() { this.count = 0; this.accIndex = 0; }
 
   /** render one sub-frame of the scene and fold it into the running average */
   addSample(scene, camera) {

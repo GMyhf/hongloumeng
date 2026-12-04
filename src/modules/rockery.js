@@ -29,18 +29,20 @@ export async function build(engine) {
   engine.registry.rockery = { ...info, instances: batch.count, tris: batch.tris + cz.tris, cuizhang: cz.info };
   console.log(`[rockery] library ${Math.round(t1 - t0)} ms, placement ${Math.round(t2 - t1)} ms; ${batch.count} stones, ${(batch.tris / 1e6).toFixed(2)} M tris; ` +
     `rock ranges ${(cz.tris / 1e3).toFixed(0)} k tris ${cz.ms} ms; riffle stones ${info.riffles || 0}; revetment ${Math.round(info.revetLength)} m, shore clusters ${info.clusters}, hill faces ${info.bands}, peaks ${info.peaks}; scarps [${(info.scarps || []).join(", ")}]; revet styles ${JSON.stringify(info.revetStyles || {})}; ` +
-    `qinfang groups ${info.qinfang || 0}, main hill bands ${info.mainHillBands || 0}, shrub slots ${info.shrubs || 0}${info.skipped ? '; skipped ' + info.skipped.join('; ') : ''}`);
+    `qinfang groups ${info.qinfang || 0}, main hill bands ${info.mainHillBands || 0}, south slope groups ${info.southStones || 0}, scarp path steps ${info.scarpPathSteps || 0}, shrub slots ${info.shrubs || 0}${info.skipped ? '; skipped ' + info.skipped.join('; ') : ''}`);
 }
 
 // ------------------------------------------------------------------ 翠嶂与陡坎石壁（SDF 叠石山）
 // 第十七回"白石崚嶒……上面苔藓成斑，藤萝掩映"：翠嶂用灰白的太湖石（白石）、青苔加重；
 // 凸碧南坎等土山陡坎用偏暖的黄石色（ART_BIBLE"土山上黄石点缀"）。
-// 对外：engine.registry.cuizhang = { mirrorStone:{pos,facing,size,text}, path, cave, footprint, mesh }；
-//       挂点 engine.slots.plaque（镜面白石"曲径通幽"，第 2 轮题额）、vine（藤萝，host 'rock'）、herb（石脚蕨草）。
+// 对外：engine.registry.cuizhang = { mirrorStone:{pos,facing,size,text}, path, cave, footprint, mesh, vines, trees }；
+//       挂点 engine.slots.plaque（镜面白石"曲径通幽"，第 2 轮题额）、vine（藤萝，host 'rock'）、herb（石脚蕨草）、
+//       specimen_tree（第 3 轮：层间台面上的油松 / 灌丛，site 'cuizhang'、host 'rock'）。
 async function buildCuizhang(engine) {
   const t0 = performance.now();
   const q = engine.quality.name === 'preview' ? 'preview' : 'high';
-  const white = taihuMaterial({ c0: [0.30, 0.305, 0.29], c1: [0.205, 0.215, 0.205], c2: [0.36, 0.365, 0.35], moss: 1.0, lichen: 0.45, streaks: 0.7, variation: 0 });
+  // 第 3 轮：翠嶂改为横卧叠石后顶面、层间台面多，青苔加重（moss 1.2：朝上的面与凹处混青苔绿），石色略偏青
+  const white = taihuMaterial({ c0: [0.27, 0.285, 0.265], c1: [0.185, 0.2, 0.18], c2: [0.33, 0.34, 0.32], moss: 1.2, lichen: 0.45, streaks: 0.5, variation: 0 });
   white.name = 'stoneCuizhang';
   const warm = taihuMaterial({ c0: [0.215, 0.18, 0.135], c1: [0.15, 0.13, 0.10], c2: [0.25, 0.23, 0.2], moss: 0.9, lichen: 0.6, streaks: 0.7, variation: 0 });
   warm.name = 'stoneScarp';
@@ -56,9 +58,11 @@ async function buildCuizhang(engine) {
     for (const f of info.footprint) fpr.addCircle(f.x, f.z, f.r, 'rockface');
     (sl.vine ||= []).push(...info.vines);
     (sl.herb ||= []).push(...info.herbs);
+    // 第 3 轮：翠嶂层间台面上的小树 / 灌丛挂点（S.tree 同款 specimen_tree，y 已落在石面上；vegetation 按挂点种）
+    if (info.trees?.length) (sl.specimen_tree ||= []).push(...info.trees);
     if (info.path) fpr.addPath(info.path, 1.3, 'rockery');
     if (info.mirrorStone) (sl.plaque ||= []).push({ pos: info.mirrorStone.pos, facing: 180, size: info.mirrorStone.size, tag: 'plaque', text: '曲径通幽', kind: 'stone', site: 'cuizhang' });
-    if (spec.name === 'cuizhang') { czInfo = info; engine.registry.cuizhang = { mirrorStone: info.mirrorStone, path: info.path, cave: info.cave, footprint: info.footprint, mesh }; }
+    if (spec.name === 'cuizhang') { czInfo = info; engine.registry.cuizhang = { mirrorStone: info.mirrorStone, path: info.path, cave: info.cave, footprint: info.footprint, mesh, vines: info.vines, trees: info.trees }; }
   }
   return { tris, ms: Math.round(performance.now() - t0), info: czInfo };
 }

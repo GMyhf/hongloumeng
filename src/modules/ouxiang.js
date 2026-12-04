@@ -41,4 +41,7 @@ export async function build(engine) {
   engine.registry.ouxiang = { tris: tris + ctris + zl.lingTris, ms };
 }
 
-export async function test(engine) { return siteTest(engine, build, [8, 11]); }
+// 第 3 轮 sites：view 2 = 南岸俯看藕香榭南曲廊与小岛西护栏的交接；view 3 = 镜头 13 的凹晶池西望（芦雪庵远景）
+export async function test(engine) {
+  return siteTest(engine, build, [8, 11, { pos: [-78, 13, 44], target: [-97, 1.5, 26], fov: 50 }, { pos: [-104, 9, 18], target: [-95, 1.2, 28], fov: 55 }]);
+}

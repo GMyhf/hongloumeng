@@ -138,6 +138,9 @@ export function buildTower(o = {}) {
   // 第 2 轮（大观园）：seatsSkip —— 底层坐凳楣子在哪些面 / 哪些间不设（曲廊从山面进榭）：
   //   'left' | ['left', 'back'] | [{ side: 'left', bay: 0 }]；bay 为该面的柱间序号（front/back 自 -x 起，left/right 自后向前）
   const skipList = (Array.isArray(o.seatsSkip) ? o.seatsSkip : o.seatsSkip ? [o.seatsSkip] : []).map((e) => (typeof e === 'string' ? { side: e } : e));
+  // 第 3 轮（大观园 sites）：balconyGap —— 平坐栏杆开口（复道、飞桥从这里接上阳台）：
+  //   { side: 'front'|'back'|'left'|'right', width, at（自该面中点的偏移：front/back 为局部 x，left/right 为局部 z）, level（楼层序号，默认 1 = 二层楼面） }，可给数组
+  const balconyGaps = (Array.isArray(o.balconyGap) ? o.balconyGap : o.balconyGap ? [o.balconyGap] : []);
   const seatSkipped = (side, bay) => skipList.some((e) => e.side === side && (e.bay === undefined || e.bay === bay || (Array.isArray(e.bay) && e.bay.includes(bay))));
   const doorsOf = (k) => {
     const base = k === 0 ? { front: 'mixed', back: 'windows', sides: 'windows' } : { front: 'doors', back: 'windows', sides: 'windows' };
@@ -153,7 +156,7 @@ export function buildTower(o = {}) {
     let st = pf.steps;
     const sw = Math.min(b0 + 0.6, W);
     if (typeof st === 'string') st = st === 'none' ? [] : st === 'both' ? [{ side: 'front', width: sw }, { side: 'back', width: sw }] : st === 'all' ? [{ side: 'front', width: sw }, { side: 'back', width: sw }, { side: 'left', width: Math.min(2.4, D * 0.5) }, { side: 'right', width: Math.min(2.4, D * 0.5) }] : [{ side: 'front', width: sw }];
-    platform(kit, { x0: -px, x1: px, z0: -pz, z1: pz, h: y0, material: pf.material, balustrade: pf.balustrade, sumeru: pf.sumeru, steps: st, detail: det, lod });
+    platform(kit, { x0: -px, x1: px, z0: -pz, z1: pz, h: y0, material: pf.material, balustrade: pf.balustrade, sumeru: pf.sumeru, steps: st, yWorld: pf.yWorld, detail: det, lod });
   }
   const slots = { plaque: [], lion: [], urn: [], lantern: [] };
   const floors = [y0];
@@ -345,7 +348,12 @@ export function buildTower(o = {}) {
         for (const x of xs) for (const s of [-1, 1]) box(pb, [x - 0.09, yNext - 0.42, s > 0 ? Dk / 2 : -ez], [x + 0.09, yNext - 0.2, s > 0 ? ez : -Dk / 2], { uv: () => uvT });
       }
     }
-    woodRailing(kit, [[-ex + 0.07, yNext, ez - 0.07], [ex - 0.07, yNext, ez - 0.07], [ex - 0.07, yNext, -ez + 0.07], [-ex + 0.07, yNext, -ez + 0.07]], { ...bal, closed: true, detail: det, lod });
+    {
+      const ring = [[-ex + 0.07, yNext, ez - 0.07], [ex - 0.07, yNext, ez - 0.07], [ex - 0.07, yNext, -ez + 0.07], [-ex + 0.07, yNext, -ez + 0.07]];
+      const gaps = balconyGaps.filter((q) => (q.level ?? 1) === k + 1);
+      if (!gaps.length) woodRailing(kit, ring, { ...bal, closed: true, detail: det, lod });
+      else for (const run of railRuns(ring, gaps)) woodRailing(kit, run, { ...bal, detail: det, lod });
+    }
     floors.push(yNext);
     yk = yNext;
   }
@@ -694,4 +702,41 @@ function buildPolyTower(o) {
   g.userData.slots = slots;
   g.userData.kind = 'tower';
   return g;
+}
+
+/**
+ * 第 3 轮（大观园 sites）：矩形平坐栏杆按开口切成若干段。ring = [前左, 前右, 后右, 后左]（逆时针俯视：front → right → back → left），
+ * gaps = [{ side, width, at }]；返回若干条开放折线（每条两端为开口边，中间含经过的转角）。
+ */
+function railRuns(ring, gaps) {
+  const sides = [];
+  let acc = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = ring[i], b = ring[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    sides.push({ a, b, L, s0: acc }); acc += L;
+  }
+  const T = acc;
+  const idx = { front: 0, right: 1, back: 2, left: 3 };
+  // 开口中心的周长参数：front 沿 +x，right 沿 −z，back 沿 −x，left 沿 +z（与 ring 走向一致）
+  const ivs = gaps.map((q) => {
+    const i = idx[q.side] ?? 0, S = sides[i], at = q.at ?? 0;
+    const c = S.s0 + S.L / 2 + (i === 0 ? at : i === 1 ? -at : i === 2 ? -at : at);
+    const w = Math.min(q.width ?? 2.4, S.L - 0.3);
+    return [c - w / 2, c + w / 2];
+  }).sort((p, q) => p[0] - q[0]);
+  const P = (t) => {
+    t = ((t % T) + T) % T;
+    for (const S of sides) if (t <= S.s0 + S.L + 1e-6) { const u = (t - S.s0) / S.L; return [S.a[0] + (S.b[0] - S.a[0]) * u, S.a[1], S.a[2] + (S.b[2] - S.a[2]) * u]; }
+    return ring[0].slice();
+  };
+  const runs = [];
+  for (let k = 0; k < ivs.length; k++) {
+    const t0 = ivs[k][1], t1 = ivs[(k + 1) % ivs.length][0] + (k + 1 >= ivs.length ? T : 0);
+    if (t1 - t0 < 0.3) continue;
+    const cs = [];   // 经过的转角（周长参数，绕一圈时加 T）
+    for (const S of sides) for (const c of [S.s0, S.s0 + T]) if (c > t0 + 1e-3 && c < t1 - 1e-3) cs.push(c);
+    cs.sort((a, b) => a - b);
+    runs.push([P(t0), ...cs.map(P), P(t1)]);
+  }
+  return runs;
 }

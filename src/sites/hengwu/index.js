@@ -10,6 +10,7 @@ import { crossing } from '../common.js';
 import { waterSDF } from '../../world/heightfield.js';
 import { zheDaiBridge } from './bridge.js';
 import { linkGate } from '../gate/link.js';
+import { publishSlots } from '../../arch-cn/site.js';
 
 const W = 46, D = 36;            // 院落外包
 const HW = W / 2, HD = D / 2;
@@ -51,7 +52,7 @@ export function buildHengwu(engine, S, out) {
   // ---------------------------------------------------------------- 两边超手游廊（正房两山 → 沿东西院墙 → 门屋两侧）
   const cx = HW - 2.5, cz = gz - 3.3;
   for (const s of [-1, 1]) {
-    S.corridor([[s * 9.6, mz], [s * cx, mz], [s * cx, cz], [s * 6.9, cz]], { seats: 'inner', wall: 'none', columnColor: 'green' });
+    publishSlots(S.engine, S.corridor([[s * 9.6, mz], [s * cx, mz], [s * cx, cz], [s * 6.9, cz]], { seats: 'inner', wall: 'none', columnColor: 'green' }));   // r3：发布廊下灯位
   }
 
   const PX = 15;   // 绕石甬路的 x

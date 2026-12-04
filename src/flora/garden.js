@@ -10,6 +10,8 @@
 //   芦雪庵（第四十九回）："四面都是芦苇掩覆"；紫菱洲"蓼花苇叶"（第七十九回）→ 芦苇丛（reedClump），
 //     第 2 轮混入红蓼（polygonumClump：红穗下垂的蓼花，"蓼花苇叶"）。
 //   怡红院后院（第十七回）："满架蔷薇、宝相"→ 第 2 轮 vineWall 可带花（flowers：粉蔷薇、白蔷薇、宝相深粉）铺满架顶。
+//   翠嶂（第十七回）："白石崚嶒……上面苔藓成斑，藤萝掩映，其中微露羊肠小径"→ 第 3 轮 vineWall 加 leafK / dens / hangLen，
+//     石面藤成片、垂藤成帘；暮春紫藤开花（flowerKind 'wisteria'，下垂的淡紫花序）。
 //   山坡灌丛（第 2 轮）：主山（凸碧山庄）坡上的黄刺玫、野蔷薇一类春花灌丛（hillShrub），暮春开黄花 / 粉白花。
 import * as THREE from 'three';
 import { GeoBuilder, tube } from './util.js';
@@ -28,12 +30,18 @@ const VINE_DARK = lin(34, 58, 22), VINE_LIGHT = lin(84, 116, 44), VINE_NEW = lin
  * detail < 0.5：中景粗级（叶少而大、不做藤茎）。
  */
 const ROSE = { rose: [lin(238, 150, 170), lin(246, 236, 226), lin(206, 74, 104)], none: null };
-export function vineWall(rng, { w = 1.6, h = 1.6, hang = 0, detail = 1, depth = 0.06, flowers = 0, flowerKind = 'rose' } = {}) {
+// 第 3 轮：紫藤（"藤萝"）暮春开花，下垂的淡紫总状花序
+const WISTERIA = [lin(152, 122, 196), lin(186, 164, 222), lin(122, 92, 170)];
+/**
+ * 第 3 轮新增选项（翠嶂"藤萝掩映"，远看要成片）：leafK 叶片放大倍数（叶距同比放大，三角形数不变）、dens 主藤密度倍数、
+ * hangLen [最短, 最长] 垂藤长度（米）、flowerKind 'wisteria'（紫藤花序：自叶间下垂的一串小花）。
+ */
+export function vineWall(rng, { w = 1.6, h = 1.6, hang = 0, detail = 1, depth = 0.06, flowers = 0, flowerKind = 'rose', leafK = 1, dens = 1, hangLen = [0.4, 1.1] } = {}) {
   const FC = ROSE[flowerKind] || ROSE.rose;
   const B = new GeoBuilder();
   const coarse = detail < 0.5;
   const strands = [];
-  const nMain = Math.max(3, Math.round(w * (coarse ? 3 : 5)));
+  const nMain = Math.max(3, Math.round(w * (coarse ? 3 : 5) * dens));
   for (let i = 0; i < nMain; i++) {
     let x = -w / 2 + (i + rng.range(0.2, 0.8)) * (w / nMain), y = rng.range(-0.05, 0.2) * h;
     const pts = [[x, y]];
@@ -54,7 +62,7 @@ export function vineWall(rng, { w = 1.6, h = 1.6, hang = 0, detail = 1, depth = 
     strands.push({ pts, hang: false });
   }
   for (let i = 0; i < hang; i++) {
-    const x0 = rng.range(-w / 2, w / 2) * 0.9, L = rng.range(0.4, 1.1);
+    const x0 = rng.range(-w / 2, w / 2) * 0.9, L = rng.range(hangLen[0], hangLen[1]);
     const pts = [];
     for (let k = 0; k <= 8; k++) { const t = k / 8; pts.push([x0 + Math.sin(t * 2 + i) * 0.06, h - t * L]); }
     strands.push({ pts, hang: true });
@@ -64,7 +72,7 @@ export function vineWall(rng, { w = 1.6, h = 1.6, hang = 0, detail = 1, depth = 
     const p3 = s.pts.map(([x, y]) => new V(x, y, s.hang ? 0.08 + zOf(x, y) : 0.015));
     if (!coarse && p3.length > 1) { B.c = VINE_STEM; B.s = 0.002; B.a = 0.6; tube(B, p3, (t) => 0.007 * (1 - 0.6 * t), 3, { sway: (t) => (s.hang ? 0.02 * t : 0.002) }); }
     // 叶：沿藤每隔 6–9 cm 一片（粗级每隔 18 cm、叶放大）
-    const step = coarse ? 0.1 : 0.04;
+    const step = (coarse ? 0.1 : 0.04) * leafK;
     for (let k = 1; k < p3.length; k++) {
       const a = p3[k - 1], b = p3[k], L = a.distanceTo(b);
       for (let t = rng.random() * step; t < L; t += step * rng.range(0.7, 1.3)) {
@@ -77,10 +85,26 @@ export function vineWall(rng, { w = 1.6, h = 1.6, hang = 0, detail = 1, depth = 
         const tip = rng.chance(0.15 + 0.2 * yN);
         B.c = mulc(tip ? mixc(VINE_LIGHT, VINE_NEW, rng.range(0.2, 0.7)) : mixc(VINE_DARK, VINE_LIGHT, rng.random() * 0.7), rng.range(0.85, 1.12));
         B.s = s.hang ? 0.03 : 0.006; B.a = 0.55 + 0.45 * Math.min(1, zOf(p.x, p.y) / depth);
-        const sz = rng.range(0.06, 0.1) * (coarse ? 1.8 : 1) * (tip ? 0.8 : 1);
+        const sz = rng.range(0.06, 0.1) * (coarse ? 1.8 : 1) * (tip ? 0.8 : 1) * leafK;
         leaf(B, new V(p.x, p.y, p.z + 0.01 + (s.hang ? 0 : zOf(p.x, p.y) * rng.random())), dir, nrm, sz, sz * 0.62, { shape: 'oval', rows: coarse ? 3 : 4, curl: 0.1, fold: 0.15 });
         // 第 2 轮：蔷薇宝相——叶间一簇两三朵五瓣花（同一架上粉、白、深粉混开）
-        if (flowers > 0 && rng.chance(flowers * (coarse ? 1.6 : 1))) {
+        if (flowerKind === 'wisteria') {
+          if (flowers > 0 && rng.chance(flowers * (coarse ? 1.6 : 1))) {
+            // 紫藤花序：自叶腋下垂 0.15–0.3 m（× leafK），一串由大到小的小花；粗级用一条淡紫窄叶代表整串
+            const L = rng.range(0.15, 0.3) * leafK, x0 = p.x + rng.range(-0.03, 0.03), z0 = p.z + 0.04 + zOf(p.x, p.y) * 0.6;
+            if (coarse) {
+              B.c = mixc(WISTERIA[0], WISTERIA[1], rng.random()); B.s = 0.03; B.a = 0.9;
+              leaf(B, new V(x0, p.y, z0), new V(rng.range(-0.15, 0.15), -1, 0.15).normalize(), new V(0, 0.1, 1).normalize(), L, L * 0.32, { shape: 'lance', rows: 3, curl: 0.05 });
+            } else {
+              const n = 9;
+              for (let q = 0; q < n; q++) {
+                const t = q / (n - 1), r = (0.035 - 0.02 * t) * leafK;
+                flowerHead(B, rng, new V(x0 + rng.range(-0.012, 0.012) * leafK, p.y - t * L, z0 + rng.range(0, 0.02)), new V(rng.range(-0.4, 0.4), rng.range(-0.2, 0.3), 1).normalize(), r,
+                  { petal: mulc(mixc(WISTERIA[t < 0.6 ? 0 : 1], WISTERIA[2], rng.random() * 0.4), rng.range(0.9, 1.05)), center: WISTERIA[2], petals: 4 });
+              }
+            }
+          }
+        } else if (flowers > 0 && rng.chance(flowers * (coarse ? 1.6 : 1))) {
           const pc = FC[rng.chance(0.55) ? 0 : rng.chance(0.5) ? 1 : 2];
           const nf = rng.int(1, 3);
           for (let q = 0; q < nf; q++) {

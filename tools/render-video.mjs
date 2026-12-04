@@ -1,6 +1,14 @@
-// Render the 1-minute showcase video (src/video/sequence.js) frame by frame, then encode.
+// Render the showcase video (src/video/sequence.js) frame by frame, then encode.
+// 第 3 轮 director：成片改为大观园漫游（src/video/route.js，单段约 2 分钟），输出 daguanyuan_<W>x<H>_<codec>.mp4。
+//   node tools/render-video.mjs --plan                                                    只在 node 里打印路线（时长、停留点、离地高度、速度、角速度），不开浏览器
+//   node tools/render-video.mjs --check [--check-dt 0.25] [--check-r 3] --out out/x       构建全园，沿路线做净空校验（机位 r 米内有无几何），写 <out>/tour_check.json
+//   node tools/render-video.mjs --w 640 --h 360 --spp 1 --quality preview --step 10 --out out/x   低帧率试渲（每 10 帧渲 1 帧，按 3 fps 编码）
+//   node tools/render-video.mjs --probe "-107,-94,8;-91,158,4" --out out/x                列出这些点附近的树（核对框景树、遮挡）
 //
-//   node tools/render-video.mjs --w 3840 --h 2160 --spp 16 --quality high               整片（可断点续渲）
+//   node tools/render-video.mjs --w 3840 --h 2160 --spp 16 --quality high --out /Users/hfyan/daguanyuan_film/frames4k   整片（可断点续渲）
+//     第 4 轮 director：正式成片的 --out 放在仓库之外——tools/remote.sh 每次结束会把 out/ 下所有 PNG 转 JPEG 并拉回本地，
+//     4K 帧放在 out/ 里会触发 3601 张 4K 转码与数 GB 回传；仓库目录里的其他子目录又会被 remote.sh 的 rsync --delete 删掉。
+//     完整流程（快照源码、后台运行、续渲、编码、取回）见 docs/COMPOSITION.md 第 7 节。
 //   node tools/render-video.mjs --w 640 --h 360 --spp 2 --out out/video_preview         快速运动预览
 //   node tools/render-video.mjs --segments 3,4 ...                                      只渲染某些段（分段渲染）
 //   node tools/render-video.mjs --range 7.5-9.5 --w 960 --h 540 --spp 2 --out out/perf/clip   只渲染并编码时间线上的一段
@@ -18,8 +26,6 @@
 // macOS（渲染节点）：ffmpeg 自动在 /opt/homebrew/bin、/usr/local/bin 里找（或设 FFMPEG=...）；标题字体按平台
 // 自动选（macOS 宋体 Songti.ttc / 黑体，Linux Noto CJK，Windows 宋体），也可 --font <路径> 指定。
 // Frames: <out>/seg<NN>/f<NNNN>.png（已有的帧跳过 → 随时可停、可续）。
-import puppeteer from 'puppeteer-core';
-import { CHROME, gpuArgs } from './browser.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,6 +67,8 @@ function segRange(i) {
   return f1 >= f0 ? [f0, f1] : null;
 }
 const SHARD = args.shard ? String(args.shard).split('/').map(Number) : null; // [k, n]
+// --step n：只渲染帧号是 n 的倍数的帧（低帧率试渲），编码时按 FPS / n 播放
+const STEP = Math.max(1, Number(args.step || 1));
 
 // ffmpeg：PATH 里没有时（macOS 图形会话、launchd）找 Homebrew 的位置
 const FFMPEG = process.env.FFMPEG || ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'].find((p) => fs.existsSync(p)) || 'ffmpeg';
@@ -136,6 +144,9 @@ async function renderFrames() {
 }
 
 async function renderAttempt(server, setBrowser) {
+  // 浏览器相关依赖按需加载：--plan 只用 node，不需要 puppeteer
+  const { default: puppeteer } = await import('puppeteer-core');
+  const { CHROME, gpuArgs } = await import('./browser.mjs');
   const browser = await puppeteer.launch({
     executablePath: CHROME, headless: true, protocolTimeout: 24 * 3600 * 1000,
     args: [...gpuArgs(), '--disable-gpu-watchdog',
@@ -155,12 +166,30 @@ async function renderAttempt(server, setBrowser) {
   if (err) throw new Error(err);
   const info = await page.evaluate(() => window.__videoInfo());
   console.log(`[video] world ready in ${((Date.now() - t0) / 1000).toFixed(0)} s — ${info.segments.length} segments, ${W}x${H}, ${SPP} spp`);
+  if (args.probe) {
+    // --probe "x,z,r;x,z,r"：列出这些点附近的树（调试框景树 / 遮挡）
+    for (const q of String(args.probe).split(';')) {
+      const [x, z, r] = q.split(',').map(Number);
+      const t = await page.evaluate((x, z, r) => window.__nearTrees(x, z, r), x, z, r || 6);
+      const fp = await page.evaluate((x, z) => (window.engine?.footprints?.query(x, z, 1.2) || []).map((it) => it.tag || '?'), x, z);
+      console.log(`[probe] (${x}, ${z}) r ${r || 6}: ${t.map((o) => `${o.sp}@${o.x},${o.z} h${o.h} cr${o.crown} d${o.d}`).join('; ') || '无'}  | 1.2 m 内占地: ${fp.join(',') || '无'}`);
+    }
+    return 0;
+  }
+  if (args.check) {
+    const tc = Date.now();
+    const res = await page.evaluate(async (o) => await window.__tourCheck(o), { dt: Number(args['check-dt'] || 0.25), r: Number(args['check-r'] || 3) });
+    fs.writeFileSync(path.join(OUT, 'tour_check.json'), JSON.stringify(res, null, 1));
+    console.log(`[video] tour check: ${res.samples} samples, ${res.hits?.length ?? '?'} within ${res.radius} m of geometry (${((Date.now() - tc) / 1000).toFixed(0)} s) → ${path.relative(ROOT, path.join(OUT, 'tour_check.json'))}`);
+    for (const h of (res.hits || []).slice(0, 40)) console.log(`  t ${h.t}  pos ${h.pos.join(',')}  agl ${h.agl}  faces ${h.faces.join(' ')}  trees ${h.trees.map((x) => `${x.sp}@${x.x},${x.z} d${x.d}/cr${x.crown} top${x.top}`).join('; ')}`);
+    return 0;
+  }
   const jobs = [];
   info.segments.forEach((s, i) => {
     if (segFilter && !segFilter.includes(i + 1)) return;
     const r = segRange(i);
     if (!r) return;
-    for (let f = r[0]; f <= r[1]; f++) if (!frameFilter || frameFilter.has(`${i}:${f}`)) jobs.push([i, f]);
+    for (let f = r[0]; f <= r[1]; f++) if ((!frameFilter || frameFilter.has(`${i}:${f}`)) && f % STEP === 0) jobs.push([i, f]);
   });
   let todo = jobs.filter(([i, f]) => !fs.existsSync(framePath(i, f)));
   if (SHARD) todo = todo.filter((_, k) => k % SHARD[1] === SHARD[0]);
@@ -208,17 +237,25 @@ function encode() {
     if (segFilter && !segFilter.includes(i + 1)) continue;
     const r = segRange(i);
     if (!r) continue;
-    let f1 = r[0] - 1;
-    while (f1 + 1 <= r[1] && fs.existsSync(framePath(i, f1 + 1))) f1++;  // 从 r[0] 起连续存在的帧
-    if (f1 < r[1]) { console.log(`[video] seg${i + 1}: 帧不全（${f1 - r[0] + 1}/${r[1] - r[0] + 1}），${RANGE ? '跳过' : '整段跳过'}`); continue; }
-    const tag = RANGE ? `_${r[0]}-${r[1]}` : '';
+    if (STEP > 1) r[0] = Math.ceil(r[0] / STEP) * STEP, r[1] = Math.floor(r[1] / STEP) * STEP;
+    let f1 = r[0] - STEP;
+    while (f1 + STEP <= r[1] && fs.existsSync(framePath(i, f1 + STEP))) f1 += STEP;  // 从 r[0] 起连续存在的帧
+    if (f1 < r[1]) { console.log(`[video] seg${i + 1}: 帧不全（${(f1 - r[0]) / STEP + 1}/${(r[1] - r[0]) / STEP + 1}），${RANGE ? '跳过' : '整段跳过'}`); continue; }
+    const tag = (RANGE ? `_${r[0]}-${r[1]}` : '') + (STEP > 1 ? `_step${STEP}` : '');
     const p = path.join(OUT, `part${String(i + 1).padStart(2, '0')}${tag}.mp4`);
     // 中间文件比最后一帧新就复用（例如只是换配乐、换编码器）
     const fresh = fs.existsSync(p) && fs.statSync(p).mtimeMs > fs.statSync(framePath(i, r[1])).mtimeMs;
-    // 低分辨率渲染的段按输出尺寸放大（Lanczos）
-    if (!fresh) ff(['-framerate', String(FPS), '-start_number', String(r[0]), '-i', path.join(segDir(i), 'f%04d.png'), '-frames:v', String(r[1] - r[0] + 1),
+    // 低分辨率渲染的段按输出尺寸放大（Lanczos）；--step：用帧号列表（concat 清单）按 FPS / STEP 读入，再按 FPS 输出
+    if (!fresh && STEP > 1) {
+      const list = path.join(OUT, `part${String(i + 1).padStart(2, '0')}${tag}.txt`);
+      const lines = [];
+      for (let f = r[0]; f <= r[1]; f += STEP) lines.push(`file '${framePath(i, f)}'`, `duration ${(STEP / FPS).toFixed(4)}`);
+      lines.push(`file '${framePath(i, r[1])}'`);
+      fs.writeFileSync(list, lines.join('\n') + '\n');
+      ff(['-f', 'concat', '-safe', '0', '-i', list, '-vf', `scale=${W}:${H}:flags=lanczos,fps=${FPS}`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '8', '-pix_fmt', 'yuv444p', p]);
+    } else if (!fresh) ff(['-framerate', String(FPS), '-start_number', String(r[0]), '-i', path.join(segDir(i), 'f%04d.png'), '-frames:v', String(r[1] - r[0] + 1),
       '-vf', `scale=${W}:${H}:flags=lanczos`, '-c:v', 'libx264', '-preset', 'medium', '-crf', '8', '-pix_fmt', 'yuv444p', p]);
-    parts.push({ p, i, t0: segStart(i) + r[0] / FPS, dur: (r[1] - r[0] + 1) / FPS });
+    parts.push({ p, i, t0: segStart(i) + r[0] / FPS, dur: (r[1] - r[0] + STEP) / FPS });
   }
   if (!parts.length) { console.log('[video] no complete segments to encode'); return; }
   // 2) 段间交叉溶解（时间线上相邻两段的重叠部分；--transition fadeblack 为经黑场）
@@ -296,6 +333,19 @@ function encode() {
   console.log(`[video] wrote ${path.relative(ROOT, outFile)} (${total.toFixed(2)} s, ${CODEC} crf ${CRF}, ${mb} MB${music ? ', with music' : ''})`);
 }
 
+if (args.plan) {
+  // 纯 node：路线概况（不开浏览器）
+  const { TOUR } = await import(pathToFileURL(path.join(ROOT, 'src/video/sequence.js')).href);
+  const { planReport } = await import(pathToFileURL(path.join(ROOT, 'src/video/route.js')).href);
+  const rows = planReport(TOUR, 0.1);
+  let minA = { agl: Infinity }, vMax = 0, aMax = 0, wMax = { ang: 0 };
+  for (const r of rows) { if (r.agl < minA.agl) minA = r; vMax = Math.max(vMax, r.vel); if (r.t > 0.2) aMax = Math.max(aMax, Math.abs(r.acc)); if (r.ang > wMax.ang) wMax = r; }
+  console.log(`[plan] 时长 ${TOUR.duration.toFixed(1)} s（${Math.round(TOUR.duration * FPS)} 帧），路程 ${TOUR.length.toFixed(0)} m`);
+  console.log(`[plan] 停留：${TOUR.stops.map((s) => `${s.name} ${s.time.toFixed(1)} s`).join('，')}`);
+  console.log(`[plan] 最低离地（含水面）${minA.agl.toFixed(1)} m @ ${minA.t} s；最高速度 ${vMax.toFixed(1)} m/s；最大加速度 ${aMax.toFixed(2)} m/s²；最大视线角速度 ${wMax.ang.toFixed(1)}°/s @ ${wMax.t} s`);
+  if (args.verbose) for (const r of rows) if (Math.abs(r.t % 1) < 0.05) console.log(`  ${r.t.toFixed(0).padStart(4)} s  (${[r.x, r.y, r.z].map((v) => v.toFixed(1)).join(', ')})  离地 ${r.agl.toFixed(1)}  ${r.vel.toFixed(1)} m/s  ${r.ang.toFixed(1)}°/s  fov ${r.fov.toFixed(1)}`);
+  process.exit(0);
+}
 if (!args['encode-only']) await renderFrames();
-if (frameFilter) console.log('[video] --frames：只渲染了指定帧，跳过编码');
+if (frameFilter || args.check || args.probe) console.log('[video] --frames / --check / --probe：跳过编码');
 else encode();
