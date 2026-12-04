@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { ATMO } from '../core/atmosphere.js';
 import { windDepthMaterial } from '../materials/foliage.js';
+// 第 5 轮 lod：成片模式下按整条路线预排的时间表选档（src/video/film.js），不随当前机位逐帧换档
+import { FILM, FilmSched, filmLodOn, registerFilmSystem, lodHeight } from '../video/film.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const _Y = new THREE.Vector3(0, 1, 0), _up = new THREE.Vector3(), _qt = new THREE.Quaternion();
@@ -108,6 +110,7 @@ export class VegSystem {
       mesh.count = 0;
       mesh.visible = false;
       mesh.frustumCulled = false;
+      if (FILM.on) mesh.userData.instCull = false; // 成片：本系统自己逐实例剔除；子样本淡变时会重排实例
       mesh.name = `veg:${v.name}:L${L.l}:${part}:p${L.pages.length}`;
       // far LODs and mid-range leaf cards add nothing visible to the (coarse) shadow cascades
       const cast = L.l <= (v.shadowLod ?? 3) && !(part === 'card' && L.l > 0) && !P?.get?.('vegNoShadow');
@@ -147,12 +150,13 @@ export class VegSystem {
     // (r5) the budget grows with the output height: a 4K still keeps the LOD distances of the 941 px frame
     // (otherwise the doubled projected sizes would just be traded back for coarser LODs)
     // r4：4K 下预算只放宽到 1.5 倍（原 2.4 倍：4K high 植被主通道可到 30 M，连阴影超出全帧 4000 万预算）
-    const resK = clamp((this.engine.height || 941) / 941, 1, 1.5);
+    const resK = clamp((lodHeight(this.engine.height) || 941) / 941, 1, 1.5);
     // (r5: 9 M → 13 M at high: vegetation costs ≈ 65 ms of a ≈ 0.6-0.9 s sample on the 780M, and the finer
     //  LODs are what keeps the mid-distance crowns textured instead of smooth)
     const budget = Number(this.engine.params?.get?.('vegTris')) || (this.engine.quality.name === 'ultra' ? 14e6 : this.detail >= 1 ? 10e6 : 8e6) * resK;
     let k = 1, st = this._update(camera, 1, false);
-    for (let i = 0; i < 3 && this.forceLod === undefined && st.tris > budget; i++) {
+    // 成片模式：选档来自时间表（整片恒定的 LOD 比例），不按单帧三角形预算收缩（那会让全园同时换档）
+    for (let i = 0; i < 3 && this.forceLod === undefined && !filmLodOn() && st.tris > budget; i++) {
       k *= Math.sqrt(budget / st.tris) * 0.94;
       st = this._update(camera, k, true);
     }
@@ -161,8 +165,32 @@ export class VegSystem {
     return st;
   }
 
+  /** 成片时间表：每个变体一张（第一次用到时按整条路线建），选档规则与 _update 相同（kScale = 1，不看视锥） */
+  _filmScheds() {
+    if (this._film) return this._film;
+    const qn = this.engine.quality.name;
+    const lodK = qn === 'ultra' ? 1.35 : this.detail >= 1 ? 1 : 0.7;
+    this._film = this.variants.map((v) => {
+      const n = v.inst.length, NL = v.lodMeshes ? v.lodMeshes.length : 0;
+      if (!n || !NL) return null;
+      const px = v.px, ctr = v.ctr, cullPx = v.cullPx ?? 0.6;
+      return new FilmSched('veg:' + v.name, n, (i, sm) => {
+        const x = ctr[i * 4], y = ctr[i * 4 + 1], z = ctr[i * 4 + 2], h = ctr[i * 4 + 3];
+        const d = Math.max(0.1, Math.hypot(x - sm.x, y - sm.y, z - sm.z) - h * 0.25);
+        const p = (h * sm.focal) / d * lodK;
+        if (p < cullPx) return NL;
+        let l = px.length; for (let q = 0; q < px.length; q++) if (p > px[q]) { l = q; break; }
+        return Math.min(l, NL - 1);
+      }, NL);
+    });
+    const all = this._film.filter(Boolean);
+    registerFilmSystem('vegetation', { fading: () => all.some((f) => f.fading()) }, () => this.update(this.engine.camera));
+    return this._film;
+  }
+
   _update(camera, kScale, noHyst) {
     const t0 = performance.now();
+    const films = filmLodOn() && this.forceLod === undefined ? this._filmScheds() : null;
     const c = camera;
     c.updateMatrixWorld(true);
     this.lastCam = [c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.y, c.quaternion.z, c.quaternion.w, c.fov];
@@ -175,7 +203,7 @@ export class VegSystem {
     cam2.updateMatrixWorld(true);
     _pm.multiplyMatrices(cam2.projectionMatrix, cam2.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_pm);
-    const focalPx = (this.engine.height * 0.5) / Math.tan((c.fov * Math.PI) / 360);
+    const focalPx = (lodHeight(this.engine.height) * 0.5) / Math.tan((c.fov * Math.PI) / 360);
     const sun = ATMO.uSunDir.value;
     const sy = Math.max(0.12, sun.y);
     const cx = c.position.x, cy = c.position.y, cz = c.position.z;
@@ -184,8 +212,12 @@ export class VegSystem {
     const qn = this.engine.quality.name;
     const lodK = (qn === 'ultra' ? 1.35 : this.detail >= 1 ? 1 : 0.7) * kScale;
     const snow = this.season === 'snow';
-    for (const v of this.variants) {
+    for (let vi = 0; vi < this.variants.length; vi++) {
+      const v = this.variants[vi];
       if (!v.inst.length) continue;
+      const film = films ? films[vi] : null;
+      // 审计（player.js __lodAudit）：本次画出的档，127 = 不画 / 不可见
+      const dl = (v.drawnLv ||= new Int8Array(v.inst.length)); dl.fill(127);
       // 季相：本方案不画的孪生变体只清空各页（计数 0 → 不可见）
       const off = (v.season === 'snow' && !snow) || (v.season === 'nosnow' && snow);
       const n = off ? 0 : v.inst.length;
@@ -211,6 +243,20 @@ export class VegSystem {
           }
         }
         if (!vis) continue;
+        if (film) {
+          // 成片：档来自时间表（含抖动淡变）；"不画"也由时间表决定（淡入淡出）
+          const lf = film.level(i);
+          v.lastLod[i] = film.hard(i);
+          dl[i] = v.lastLod[i] >= v.lodMeshes.length ? 127 : v.lastLod[i];
+          if (lf >= v.lodMeshes.length) continue;
+          const L = v.lodMeshes[lf];
+          const k = counts[lf]++;
+          const pi = Math.floor(k / L.page), s = k - pi * L.page;
+          const pg = L.pages[pi] || this._newPage(v, L);
+          pg.im.array.set(v.mat.subarray(i * 16, i * 16 + 16), s * 16);
+          pg.ic.array[s * 3] = v.col[i * 3]; pg.ic.array[s * 3 + 1] = v.col[i * 3 + 1]; pg.ic.array[s * 3 + 2] = v.col[i * 3 + 2];
+          continue;
+        }
         const d = Math.max(0.1, Math.hypot(x - cx, y - cy, z - cz) - h * 0.25);
         const p = (h * focalPx) / d * lodK;
         if (p < (v.cullPx ?? 0.6)) continue;
@@ -225,6 +271,7 @@ export class VegSystem {
         }
         v.lastLod[i] = l;
         const li = Math.min(l, v.lodMeshes.length - 1);
+        dl[i] = li;
         const L = v.lodMeshes[li];
         const k = counts[li]++;
         const pi = Math.floor(k / L.page), s = k - pi * L.page;

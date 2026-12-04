@@ -4,6 +4,43 @@
 //   accumulated HDR → physically-based bloom (mip chain) → colour grade + tone map → canvas.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { halton } from './rng.js';
+
+// ---- 第 5 轮 look（"低频过强、发软发糊"）：
+//   * 累积重建滤波核：子帧亚像素抖动按 Blackman-Harris（半径 RECON.radius 像素，可分离）重要性采样，替代原来 ±0.9 px 的 tent。
+//     MTF：Nyquist 0.49 → 0.68，0.25 周/像素 0.84 → 0.91（tent 的标准差 0.37 px，B-H r=1 为 0.28 px）。
+//     负瓣不靠加权采样（16 spp 下会成噪声），改由累积后的确定性锐化补（下面第 2 项），两者合起来接近 Mitchell 的通带。
+//   * 锐化：在累积后的最终分辨率上、对 log2 亮度做 3×3 二项式反锐化（感知域等比，亮天衬暗枝不再出黑边），
+//     增量按 uSharpenClip（档）软削顶，结果限制在 3×3 邻域亮度范围外 uSharpenHalo 档以内（自适应、无光晕，类似 CAS）。
+//   * bloom：mip 链逐级权重 uBloomTail^i（原来 7 级等权，1/64–1/128 分辨率的大半径成分占 3/7，是整幅的低频灰纱）。
+//   * 所有带 mip 的贴图开到硬件最大各向异性（掠射角的铺地、屋面、彩画不再糊成一片），见 Pipeline._aniso()。
+//   * URL 参数 r5look=0：全部退回第 4 轮（tent、旧锐化、等权 bloom、旧色差等），供同一份代码里做 A/B。
+export const R5_LOOK = typeof location === 'undefined' || new URLSearchParams(location.search).get('r5look') !== '0';
+export const RECON = { kernel: R5_LOOK ? 'bh' : 'tent', radius: 1.0 };
+// Blackman-Harris 4 项窗在 [-1, 1] 上的反 CDF 表（确定性，模块加载时算一次）
+const BH_INV = (() => {
+  const N = 2048, cdf = new Float64Array(N + 1);
+  const w = (x) => { const u = x / 2 + 0.5; return 0.35875 - 0.48829 * Math.cos(2 * Math.PI * u) + 0.14128 * Math.cos(4 * Math.PI * u) - 0.01168 * Math.cos(6 * Math.PI * u); };
+  for (let i = 1; i <= N; i++) cdf[i] = cdf[i - 1] + w(-1 + (2 * (i - 0.5)) / N);
+  for (let i = 0; i <= N; i++) cdf[i] /= cdf[N];
+  const M = 1024, inv = new Float32Array(M + 1);
+  let j = 0;
+  for (let k = 0; k <= M; k++) {
+    const q = k / M;
+    while (j < N && cdf[j + 1] < q) j++;
+    const f = j < N ? (q - cdf[j]) / Math.max(cdf[j + 1] - cdf[j], 1e-12) : 0;
+    inv[k] = -1 + (2 * (j + Math.min(1, Math.max(0, f)))) / N;
+  }
+  return inv;
+})();
+const bhSample = (u) => { const x = Math.min(1, Math.max(0, u)) * 1024, i = Math.min(1023, Math.floor(x)); return BH_INV[i] + (BH_INV[i + 1] - BH_INV[i]) * (x - i); };
+/** 第 i 个子帧的亚像素抖动（像素，相对像素中心）。engine._jitter 调用。 */
+export function reconJitter(i) {
+  const u = halton(i + 1, 2), v = halton(i + 1, 3);
+  if (RECON.kernel === 'bh') return [bhSample(u) * RECON.radius, bhSample(v) * RECON.radius];
+  const tent = (t) => (t < 0.5 ? Math.sqrt(2 * t) - 1 : 1 - Math.sqrt(2 - 2 * t)); // 第 4 轮：±0.9 px tent
+  return [tent(u) * 0.9, tent(v) * 0.9];
+}
 
 // Grading happens in two domains:
 //   scene-linear HDR: exposure, white balance, bloom, lens glare → tone map (AgX by default)
@@ -47,11 +84,16 @@ export const GRADE = {
   uGradND: { value: new THREE.Vector2(0, 0.5) },
   uGrain: { value: 0.018 },
   uBloom: { value: 0.045 },       // fraction of the (energy-normalised) bloom image mixed in
+  // 第 5 轮 look：bloom mip 链逐级权重 = uBloomTail^级（1 = 第 4 轮的 7 级等权；0.55 时 1/16 以下的大半径成分只占约 6%）
+  uBloomTail: { value: 0.55 },
   uBloomClamp: { value: 60 },     // r5b: HDR luminance cap of the bloom source (sun disk; the sun glow comes from the lens glare)
   uToneMap: { value: 1 },        // 0 ACES fitted, 1 AgX (punchy), 2 Khronos neutral
   uAgxPunch: { value: 1.1 },      // AgX look saturation; r5: 1.05 → 1.1 (AgX bleaches warm mid-tone stone toward grey; refs' lit stone s 34-46 %)
-  uSharpen: { value: 0.28 },     // r4: 0.18 → 0.28 (crisper mid-ground)
-  uChroma: { value: 0.0004 },     // lateral chromatic aberration at the edges (r4: 0.0012 fringed ridges / wall edges)
+  uSharpen: { value: 0.45 },     // r4: 0.18 → 0.28 (crisper mid-ground)；第 5 轮起是 log2 亮度 3×3 二项式反锐化的强度，0.45
+  // 第 5 轮 look：x = 锐化增量的软削顶（档），y = 允许越出 3×3 邻域亮度范围的余量（档；0 = 完全不过冲，无光晕），
+  // z = 1 用新锐化（log 亮度、自适应），0 = 第 4 轮的 HDR 十字反锐化
+  uSharpenClip: { value: new THREE.Vector3(0.3, 0.06, 1) },
+  uChroma: { value: 0.00015 },    // lateral chromatic aberration at the edges (r4: 0.0012 fringed ridges / wall edges)；第 5 轮 0.0004 → 0.00015（4K 画角边缘 R/B 错开约 2 px，四周发糊）
   uDither: { value: 1.0 },
   uClarity: { value: 0 },        // r5: unused (replaced by the uLtm* local tone mapping)
   // partial auto-exposure: centre-weighted geometric mean of the scene luminance (128x72 log-luminance meter
@@ -70,8 +112,8 @@ export const GRADE = {
   // r4: toe softness: the S-curve exponent below the pivot is uContrast * uToe (refs: deep but open shadows, p10 ≈ 29-39)
   uToe: { value: 0.85 },
   // ---- r5 local tone mapping (log2-luminance bands, see header)
-  uLtmFine: { value: 0.15 },       // pixel vs 1/2-res blur (micro texture)
-  uLtmMid: { value: 0.3 },        // 1/2 vs 1/8 res (windows, columns, cornices at distance)
+  uLtmFine: { value: 0.3 },        // pixel vs 1/2-res blur (micro texture)；第 5 轮 0.15 → 0.3（clarity：细纹理）
+  uLtmMid: { value: 0.4 },        // 1/2 vs 1/8 res (windows, columns, cornices at distance)；第 5 轮 0.3 → 0.4（clarity：中频，联合双边上采样不出光晕）
   uLtmLarge: { value: 0.18 },      // 1/8 vs 1/32 res (forms: lit vs shaded faces of buildings / rocks)
   uLtmBase: { value: 0.25 },       // compression of the 1/32-res base toward the key (0 = none)
   uLtmClip: { value: 0.6 },       // soft clip of each added band (stops)
@@ -106,6 +148,10 @@ export const GRADE = {
   uAoRadius: { value: 0.012 },
   uAoFar: { value: 1800 },
 };
+
+// 第 5 轮 look：r5look=0 时退回第 4 轮的取值（同一份代码里 A/B；looks.js 的逐镜头覆盖不受影响）
+if (!R5_LOOK) Object.entries({ uChroma: 0.0004, uLtmFine: 0.15, uLtmMid: 0.3, uBloomTail: 1, uSharpen: 0.28 }).forEach(([k, v]) => { GRADE[k].value = v; });
+if (!R5_LOOK) GRADE.uSharpenClip.value.z = 0;
 
 const FS_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -296,15 +342,15 @@ export class Pipeline {
       depthTest: false, depthWrite: false,
     });
     this.upMat = new THREE.ShaderMaterial({
-      uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1.0 } },
+      uniforms: { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uRadius: { value: 1.0 }, uScale: { value: 1.0 } },
       vertexShader: FS_VERT,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uRadius; varying vec2 vUv;
+        uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uRadius; uniform float uScale; varying vec2 vUv;
         vec3 s(vec2 o){ return texture2D(tSrc, vUv + o * uTexel * uRadius).rgb; }
         void main(){
           vec3 r = s(vec2(0,0)) * 4.0 + (s(vec2(-1,0)) + s(vec2(1,0)) + s(vec2(0,-1)) + s(vec2(0,1))) * 2.0
                  + s(vec2(-1,-1)) + s(vec2(1,-1)) + s(vec2(-1,1)) + s(vec2(1,1));
-          gl_FragColor = vec4(r / 16.0, 1.0);
+          gl_FragColor = vec4(r / 16.0 * uScale, 1.0); // 第 5 轮 look：逐级衰减（uBloomTail）
         }`,
       blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true,
     });
@@ -352,6 +398,7 @@ export class Pipeline {
         uniform float uExposure; uniform vec3 uWhiteBalance; uniform float uContrast; uniform float uSaturation; uniform float uVibrance;
         uniform vec3 uLift; uniform vec3 uGamma; uniform vec3 uGain; uniform vec2 uVignette; uniform vec2 uGradND; uniform float uGrain;
         uniform float uBloom; uniform float uToneMap; uniform float uAgxPunch; uniform float uSharpen; uniform float uChroma; uniform float uDither;
+        uniform vec3 uSharpenClip;
         uniform float uShadowSat; uniform float uToe; uniform float uPivot; uniform vec3 uShadowTint; uniform vec3 uHighTint; uniform float uBloomNorm; uniform float uClarity;
         uniform sampler2D tMeter; uniform float uMeterOn; uniform float uAutoExpo; uniform float uAutoKey;
         uniform sampler2D tL0; uniform sampler2D tL2; uniform sampler2D tL4; uniform float uLtmOn;
@@ -477,12 +524,26 @@ export class Pipeline {
         void main(){
           vec2 px = 1.0 / uRes;
           vec3 c = sampleHDR(vUv);
-          // unsharp mask (restores crispness lost to supersampling)
-          vec3 blur = (texture2D(tHDR, vUv + vec2(px.x, 0.0)).rgb + texture2D(tHDR, vUv - vec2(px.x, 0.0)).rgb
-                     + texture2D(tHDR, vUv + vec2(0.0, px.y)).rgb + texture2D(tHDR, vUv - vec2(0.0, px.y)).rgb) * 0.25;
-          // r6（lookdev）：只锐化亮度、保持色度，并限制过冲（±50% 亮度）。原来逐通道锐化再截到 0，
-          // 亮背景上的孤立亚像素暗点会被压成 (0,0,0)，再经 lift/阴影染色读成藏青色光晕
-          {
+          if (uSharpenClip.z > 0.5) {
+            // 第 5 轮 look：log2 亮度上的 3×3 二项式反锐化（累积后的最终分辨率；只动亮度、保持色度）。
+            // 增量软削顶 uSharpenClip.x 档；结果夹在 3×3 邻域 log 亮度 [min, max] 外 uSharpenClip.y 档以内 → 边缘变陡但不出亮/暗边
+            float lc = log2(max(luma(c), 1e-5));
+            float bs = lc * 4.0, mn = lc, mx = lc;
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+              if (i == 0 && j == 0) continue;
+              float v = log2(max(luma(texture2D(tHDR, vUv + vec2(float(i), float(j)) * px).rgb), 1e-5));
+              bs += v * ((i == 0 || j == 0) ? 2.0 : 1.0);
+              mn = min(mn, v); mx = max(mx, v);
+            }
+            float d = softClip(uSharpen * (lc - bs / 16.0), uSharpenClip.x);
+            float ls = clamp(lc + d, mn - uSharpenClip.y, mx + uSharpenClip.y);
+            c *= exp2(ls - lc);
+          } else {
+            // unsharp mask (restores crispness lost to supersampling)
+            vec3 blur = (texture2D(tHDR, vUv + vec2(px.x, 0.0)).rgb + texture2D(tHDR, vUv - vec2(px.x, 0.0)).rgb
+                       + texture2D(tHDR, vUv + vec2(0.0, px.y)).rgb + texture2D(tHDR, vUv - vec2(0.0, px.y)).rgb) * 0.25;
+            // r6（lookdev）：只锐化亮度、保持色度，并限制过冲（±50% 亮度）。原来逐通道锐化再截到 0，
+            // 亮背景上的孤立亚像素暗点会被压成 (0,0,0)，再经 lift/阴影染色读成藏青色光晕
             float Yc = luma(c), Yb = luma(blur);
             float dY = clamp((Yc - Yb) * uSharpen, -0.5 * Yc, 0.5 * Yc);
             c *= (Yc + dY) / max(Yc, 1e-6);
@@ -576,9 +637,46 @@ export class Pipeline {
   // perf r3（确定性）：乒乓累积缓冲每次从同一块开始写（原来 accIndex 跨渲染保留，写哪块取决于此前渲过几个样本）
   begin() { this.count = 0; this.accIndex = 0; }
 
+  /**
+   * 第 5 轮 look：带 mip 的贴图一律开到硬件最大各向异性（程序贴图、canvas 图集、彩画、匾额……）。
+   * 每帧第一个子帧遍历一次场景；处理过的材质 / 贴图记在 WeakSet 里，之后几乎零开销。只处理有图像数据、
+   * 用 mipmap 缩小滤波的贴图（渲染目标、深度、Nearest 贴图不动）；改过的贴图标 needsUpdate 重新上传一次。
+   */
+  _aniso(scene) {
+    if (!R5_LOOK) return;
+    const max = this._anisoMax ??= this.renderer.capabilities.getMaxAnisotropy();
+    if (max <= 1) return;
+    const doneM = (this._anisoM ||= new WeakSet()), doneT = (this._anisoT ||= new WeakSet());
+    const MIP = new Set([THREE.LinearMipmapLinearFilter, THREE.LinearMipmapNearestFilter, THREE.NearestMipmapLinearFilter]);
+    let nFix = 0;
+    const fix = (t) => {
+      if (!t || !t.isTexture || doneT.has(t)) return;
+      doneT.add(t);
+      if (t.isRenderTargetTexture || t.isDepthTexture || t.isCubeTexture || !MIP.has(t.minFilter)) return;
+      if (!(t.generateMipmaps || t.mipmaps?.length) || t.anisotropy >= max) return;
+      const img = t.image;
+      if (!img || (img.width !== undefined && !(img.width > 0))) return;
+      t.anisotropy = max;
+      t.needsUpdate = true;
+      nFix++;
+    };
+    scene.traverse((o) => {
+      const ms = o.material;
+      if (!ms) return;
+      for (const m of Array.isArray(ms) ? ms : [ms]) {
+        if (!m || doneM.has(m)) continue;
+        doneM.add(m);
+        for (const k in m) { const v = m[k]; if (v && v.isTexture) fix(v); }
+        if (m.uniforms) for (const k in m.uniforms) { const v = m.uniforms[k]?.value; if (v && v.isTexture) fix(v); else if (Array.isArray(v)) v.forEach(fix); }
+      }
+    });
+    if (nFix) console.log(`[pipeline] anisotropy ${max}: ${nFix} textures`);
+  }
+
   /** render one sub-frame of the scene and fold it into the running average */
   addSample(scene, camera) {
     const r = this.renderer;
+    if (this.count === 0) this._aniso(scene);
     r.setRenderTarget(this.sceneRT);
     r.clear(true, true, false);
     r.info.autoReset = false;
@@ -625,6 +723,8 @@ export class Pipeline {
       src = this.mips[i].texture; sw = this.mips[i].width; sh = this.mips[i].height;
     }
     this.quad.material = this.upMat;
+    // 第 5 轮 look：mips[i-1] += tail · 上采样(mips[i]) → 第 k 级的权重为 tail^k；归一化见 resolve()（uBloomNorm）
+    this.upMat.uniforms.uScale.value = Math.min(1, Math.max(0, GRADE.uBloomTail.value));
     for (let i = this.mips.length - 1; i > 0; i--) {
       const s = this.mips[i];
       this.upMat.uniforms.tSrc.value = s.texture;
@@ -648,7 +748,11 @@ export class Pipeline {
     } catch (e) { this.gradeMat.uniforms.uLensOn.value = 0; }
     this.gradeMat.uniforms.tHDR.value = this.hdr;
     this.gradeMat.uniforms.tBloom.value = bloom;
-    this.gradeMat.uniforms.uBloomNorm.value = this.quality.bloom ? 1 / this.mips.length : 1;
+    {
+      const f = Math.min(1, Math.max(0, GRADE.uBloomTail.value));
+      let sw = 0; for (let i = 0; i < this.mips.length; i++) sw += f ** i;
+      this.gradeMat.uniforms.uBloomNorm.value = this.quality.bloom ? 1 / sw : 1;
+    }
     // exposure meter: 128x72 grid of mean log-luminance (16 bilinear taps per cell) of the accumulated HDR
     // r5b (video): taps are clamped (the sun disk / speculars no longer swing the log-average when leaves move across
     // the sun) and the meter is temporally smoothed (EMA, like the auto tone curve) on consecutive frames

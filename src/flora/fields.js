@@ -7,6 +7,7 @@
 //   buildField(slot, o) → { group, plants: [{ x, z, crop }]（局部坐标）, rows }
 import * as THREE from 'three';
 import { proceduralMaterial } from '../core/materials.js';
+import { DETAIL_GLSL } from '../materials/detail.js';
 import { heightAt } from '../world/heightfield.js';
 
 const D2R = Math.PI / 180;
@@ -17,6 +18,7 @@ function fieldMats() {
   const soil = proceduralMaterial({
     name: 'field-soil',
     params: { color: 0xffffff, roughness: 0.95, metalness: 0 },
+    head: DETAIL_GLSL,
     color: /* glsl */ `
       float n = cgVnoise2(cgP.xz * 2.3) * 0.6 + cgVnoise2(cgP.xz * 9.0) * 0.4;
       vec3 c = vec3(0.085, 0.064, 0.045) * (0.8 + 0.4 * n);
@@ -24,6 +26,11 @@ function fieldMats() {
       float top = smoothstep(0.6, 0.9, cgN.y);
       float g = smoothstep(0.35, 0.7, cgVnoise2(cgP.xz * 1.7 + 3.0) * 0.7 + 0.3 * n);
       c = mix(c, vec3(0.07, 0.1, 0.035) * (0.8 + 0.4 * n), top * (0.35 + 0.55 * g));
+      // 第 5 轮 detail：土块颗粒（约 4 cm、1.5 cm）与顶面草簇（约 15 cm），按像素足迹截断、远处退回均值
+      float fpF = dtFoot(cgP);
+      float w1 = dtBand(fpF, 25.0), w2 = dtBand(fpF, 65.0), w3 = dtBand(fpF, 7.0);
+      c *= 1.0 + 0.22 * w1 * (cgVnoise2(cgP.xz * 25.0 + cgP.y * 9.0) - 0.5) + 0.18 * w2 * (cgVnoise2(cgP.xz * 65.0 + 3.0 + cgP.y * 23.0) - 0.5);
+      c *= mix(1.0, 0.85 + 0.3 * cgVnoise2(cgP.xz * 7.0 + 1.3), w3 * top * g);
       diffuseColor.rgb = c;`,
   });
   // 秧田：浑黄的浅水面，镜面反光；秧苗按 0.25 × 0.2 m 株行距成穴，远处按屏幕导数淡成平均覆盖色

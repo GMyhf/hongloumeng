@@ -543,15 +543,46 @@ void cnShade(vec3 p, vec3 n, float seed, float cav, vec3 C0, vec3 C1, vec3 C2, v
   // ---- 大色块（米级）与中频斑驳（10–40 cm）
   float m1 = stFbm(q * 0.45 + seed * 17.0, 3, fp * 0.45, 0.5);
   float m2 = stFbm(q * 2.2 + 5.0, 3, fp * 2.2, 0.6);
-  vec3 c = mix(C0, C1, smoothstep(-0.35, 0.45, m1));
+  // r5 detail（"低频过强"）：米级 C0↔C1 混色只留约三成幅度（原来全幅混色在 4K 下读成迷彩大斑），起伏改由小尺度承担
+  vec3 c = mix(C0, C1, 0.45 + 0.3 * (smoothstep(-0.35, 0.45, m1) - 0.45));
   c *= 1.0 + (seed - 0.5) * B.w;
-  c *= 1.0 + 0.16 * m2;
+  c *= 1.0 + 0.10 * m2;
+  // 小尺度斑驳（约 11 cm、3 cm）与矿物颗粒（约 1 cm）：stFbm 按像素足迹截断，远处退回均值
+  c *= 1.0 + 0.17 * stFbm(q * 9.0 + 7.0, 2, fp * 9.0, 0.6);
+  c *= 1.0 + 0.13 * stFbm(q * 31.0 + 2.0, 2, fp * 31.0, 0.6);
+  c *= 1.0 + 0.10 * cgSnoise(q * 85.0 + 1.3) * (1.0 - smoothstep(0.18, 0.45, fp * 85.0));
   // 风化顶面：朝上的面偏灰白（黄石）/ 偏浅（青石、太湖石）
   c = mix(c, C2, smoothstep(0.55, 0.95, upw) * (0.35 + 0.3 * m1) * (0.6 + 0.4 * isH));
 
   float h = 0.0;
   // 细起伏（1–5 cm），按像素足迹带限
   h += 0.006 / sc * stFbm(q * 6.0, 4, fp * 6.0 * 2.5, 0.6);
+  // r5 detail：风化细纹（约 2–4 cm 的粗糙起伏，所有石种）
+  h += 0.0016 / sc * stFbm(q * 28.0 + 4.0, 2, fp * 28.0 * 2.5, 0.6);
+  // r5 detail：点蚀（约 2–3 cm 的小坑，稀疏成片；太湖石更密）——坑内略暗
+  {
+    float wPit = 1.0 - smoothstep(0.08, 0.2, fp * 34.0);
+    if (wPit > 0.0) {
+      vec3 fpo; vec3 pc = stCell(q * 34.0 + 9.1, fpo);
+      float zone = smoothstep(-0.1, 0.5, cgSnoise(q * 1.3 + 6.0)) * mix(0.6, 1.0, isT);
+      float pit = (1.0 - smoothstep(0.0, 0.32, pc.x)) * step(0.45, pc.z) * zone * wPit;
+      h -= 0.0025 / sc * pit;
+      c *= 1.0 - 0.28 * pit;
+    }
+  }
+  // r5 detail：细裂纹（胞元边界，约 30–50 cm 一格，只有部分段开口；线宽随像素足迹放宽并按覆盖率降低对比，远处不闪）
+  if (fp < 0.25) {
+    // 坐标扭曲（约 8 cm 振幅）：胞元边界不再是直线多边形（第一版读成龟甲网格）
+    vec3 qk = q * vec3(2.6, 3.4, 2.6) + 17.0;
+    qk += 0.32 * vec3(cgSnoise(q * 2.1 + 1.0), cgSnoise(q * 2.1 + 5.0), cgSnoise(q * 2.1 + 9.0));
+    vec3 fpo; vec3 kc = stCell(qk, fpo);
+    float kw = 0.012 + 0.6 * fp * 3.0;
+    float open = smoothstep(0.25, 0.6, cgSnoise(q * 0.7 + 8.0)) * step(0.5, cgHash13(floor(fpo * 7.0)));
+    float crk = (1.0 - smoothstep(0.0, kw, kc.y - kc.x)) * open * (0.012 / kw);
+    crk *= 1.0 - smoothstep(0.08, 0.25, fp);
+    c *= 1.0 - 0.38 * crk;
+    h -= 0.003 / sc * crk;
+  }
   float cupW = 1.0 - smoothstep(0.015, 0.05, fp);
   // 太湖石：水蚀浅窝（弹子窝），窝内略暗
   if (isT > 0.5 && cupW > 0.0) {
@@ -573,10 +604,10 @@ void cnShade(vec3 p, vec3 n, float seed, float cav, vec3 C0, vec3 C1, vec3 C2, v
     cav = max(cav, crk * 0.35);
     c *= 1.0 + (cc.z - 0.5) * 0.3;   // 每个断面的色调差
     // 灰褐风化斑（大片）
-    c = mix(c, vec3(0.24, 0.21, 0.17), smoothstep(0.1, 0.6, stFbm(q * 0.6 + 13.0, 3, fp * 0.6, 0.5)) * 0.45);
+    c = mix(c, vec3(0.24, 0.21, 0.17), smoothstep(0.1, 0.6, stFbm(q * 0.6 + 13.0, 3, fp * 0.6, 0.5)) * 0.25);   // r5 detail：0.45 → 0.25
     // 铁锈色斑与竖向锈痕
-    float rust = smoothstep(0.2, 0.7, stFbm(q * 0.9 + 9.0, 3, fp * 0.9, 0.5));
-    c = mix(c, c * vec3(0.78, 0.55, 0.36), rust * 0.55);
+    float rust = smoothstep(0.2, 0.7, stFbm(q * 0.9 + 9.0, 3, fp * 0.9, 0.5) + 0.3 * stFbm(q * 7.0 + 3.0, 2, fp * 7.0, 0.6));
+    c = mix(c, c * vec3(0.78, 0.55, 0.36), rust * 0.38);   // r5 detail：锈斑减弱、边缘按小尺度碎开
   }
   // 青石：水平层理细线 + 白色钙质结壳点
   if (isQ > 0.5) {
@@ -596,7 +627,7 @@ void cnShade(vec3 p, vec3 n, float seed, float cav, vec3 C0, vec3 C1, vec3 C2, v
   // ---- 凹处与孔洞：发暗、偏绿褐（太湖石孔内几乎全黑）
   float cv = clamp(cav, 0.0, 1.0);
   c *= 1.0 - (0.55 - 0.1 * isT) * cv * cv - 0.15 * cv;
-  c = mix(c, vec3(0.05, 0.05, 0.035), cv * cv * 0.3);
+  c = mix(c, vec3(0.045, 0.046, 0.042), cv * cv * 0.3);   // r5 detail：凹处只压暗、不再染绿褐（SDF 遮蔽是米级的低频场，染色读成迷彩）
 
   // ---- 地衣：黑色点簇 + 灰白结壳
   float lm = smoothstep(0.1, 0.6, stFbm(q * 0.6 + 4.0, 3, fp * 0.6, 0.5) + 0.25 * upw);
@@ -607,16 +638,25 @@ void cnShade(vec3 p, vec3 n, float seed, float cav, vec3 C0, vec3 C1, vec3 C2, v
   float pale = smoothstep(0.45, 0.75, cgSnoise(q * 2.7 + 11.0)) * lm * A.z;
   c = mix(c, vec3(0.50, 0.50, 0.47), pale * 0.3 * (1.0 - 0.6 * isT));   // r5：太湖石少灰白结壳
 
-  // ---- 青苔：朝上的面 + 凹处，近地面/近水更多
-  float mossN = stFbm(q * 0.8 + 21.0, 3, fp * 0.8, 0.5);
+  // ---- 青苔（r5 detail 改写）：只长在朝上的凹处、台面内角和缝隙里，细碎成片（原来按 1.2 m 噪声铺成大块迷彩斑）
+  float mossN = stFbm(q * 0.8 + 21.0, 3, fp * 0.8, 0.5);                 // 区域：哪一片石面潮
+  float mossP = stFbm(q * 4.5 + 21.0, 3, fp * 4.5, 0.6);                 // 20 cm 级的成片
   float nearGround = 1.0 - smoothstep(B.x + 0.4, B.x + 2.2, p.y);
-  float moss = smoothstep(0.35, 0.8, upw * 0.8 + cv * 0.55 + 0.45 * mossN + 0.2 * nearGround) * A.y;
-  vec3 mossC = mix(vec3(0.05, 0.075, 0.022), vec3(0.12, 0.13, 0.045), smoothstep(-0.3, 0.6, mossN));
-  c = mix(c, mossC, moss * 0.8);
-  h += moss * 0.006 / sc;
-  // r5：太湖石立面的苔痕——沿雨痕自孔洞向下的青绿暗条（ref1 青绿石笋），近地面更浓
-  float mStreak = smoothstep(0.2, 0.7, sk + 0.35 * mossN) * smoothstep(0.15, 0.7, vert) * isT * A.y;
-  c = mix(c, mossC * 0.85, mStreak * (0.35 + 0.35 * nearGround));
+  float upF = smoothstep(0.3, 0.8, n.y);
+  float conc = smoothstep(0.05, 0.32, cv);
+  float crev = smoothstep(0.55, 0.85, cv) * smoothstep(-0.2, 0.3, mossP);   // 立面只在最深的缝里、且断续                                // 深缝（立面上只有这里长苔）
+  float site = upF * (0.3 + 0.7 * conc) + 0.5 * crev * (1.0 - upF) + 0.2 * nearGround * upF;
+  float mossCov = smoothstep(0.45, 0.82, site + 0.3 * mossP + 0.08 * mossN) * min(A.y, 1.4);
+  // 苔垫颗粒（约 2–3 cm）：近处把边缘打碎成一粒粒，远处退回覆盖率
+  float wMg = 1.0 - smoothstep(0.18, 0.5, fp * 40.0);
+  float mg = cgSnoise(q * 40.0 + 5.0);
+  float moss = clamp(mossCov + wMg * 0.45 * mg * mossCov * (1.0 - mossCov) * 4.0, 0.0, 1.0);
+  vec3 mossC = mix(vec3(0.05, 0.075, 0.024), vec3(0.10, 0.12, 0.04), smoothstep(-0.3, 0.6, mossP + 0.25 * wMg * mg));
+  c = mix(c, mossC, moss * 0.75);
+  h += moss * 0.004 / sc * (1.0 + 0.5 * wMg * mg);
+  // 立面上的水渍：沿雨痕自孔洞向下的青灰暗条（不再是成片苔痕），近地面略浓
+  float mStreak = smoothstep(0.25, 0.75, sk + 0.25 * mossN) * smoothstep(0.15, 0.7, vert) * isT * A.y;
+  c = mix(c, c * vec3(0.62, 0.68, 0.6), mStreak * (0.25 + 0.25 * nearGround));
 
   // ---- 近水湿痕与藻带（水线 B.x 以下湿暗，水线附近一条绿褐藻带）
   float wl = B.x + 0.10 * cgSnoise(vec3(q.xz * 0.9, 1.0)) + 0.05 * cgSnoise(q * 4.0);

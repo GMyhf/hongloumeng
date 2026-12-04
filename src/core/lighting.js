@@ -12,13 +12,15 @@ import * as THREE from 'three';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { ATMO, stableTexture, installCloudShadowChunk } from './atmosphere.js';
 import { SKY, createSky, ensureCloudTextures, renderCloudShadow } from './sky.js';
-import { LENS } from './pipeline.js';
+import { LENS, R5_LOOK } from './pipeline.js';
 
 export const SUN = {
   color: new THREE.Color(1.0, 0.87, 0.71),
   intensity: 12.0,
   dir: new THREE.Vector3(-0.7, 0.35, 0.6).normalize(), // toward the sun
-  angularRadius: 0.0047 * 2.2, // soft-shadow cone (rad) — a bit larger than the real sun for nicer penumbrae
+  // soft-shadow cone (rad) — a bit larger than the real sun for nicer penumbrae
+  // 第 5 轮 look：2.2 → 1.4 倍真实日轮（树影、檐影的半影窄一些，地面多一层清楚的中频；r5look=0 退回 2.2）
+  angularRadius: 0.0047 * (R5_LOOK ? 1.4 : 2.2),
 };
 
 /** Physically-motivated sun tint for an elevation (deg): warmer and dimmer near the horizon. */

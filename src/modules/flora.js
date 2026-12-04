@@ -32,6 +32,7 @@ import { SHOTS } from '../world/shots.js';
 import * as Lay from '../world/layout.js';
 import { RNG } from '../core/rng.js';
 import { schemeOf } from '../world/looks.js';
+import { buildLawn } from '../flora/lawn.js';   // 第 5 轮 detail：近景草叶层
 
 const D2R = Math.PI / 180;
 let MATS = null;
@@ -496,6 +497,11 @@ export async function build(engine) {
   installSeasons(engine, sets, FM, lib);
   for (const s of Object.values(potSets)) s.attach(engine, root);
   engine.add(root);
+  // 第 5 轮 detail：近景草叶层（< 25 m 的真实草叶，随机位连续淡出、世界固定，见 flora/lawn.js）；?floraSkip=lawn 关闭
+  if (!IS_TEST && !SKIP.includes('lawn')) {
+    const lw = buildLawn(engine, { exclude: [...exclude, root] });
+    if (lw) { engine.add(lw.group, { castShadow: false }); bump('lawn-blades', lw.stats.blades); console.log(`[flora] lawn: map ${lw.stats.map} (${lw.stats.occluders} occluders), ${lw.stats.blades} blade slots, ${(lw.stats.tris / 1e6).toFixed(2)}M tris max, ${lw.stats.ms} ms`); }
+  }
   let tris = 0, inst = 0;
   for (const s of [...sets.sets.values(), ...Object.values(potSets)]) { tris += s.tris(); inst += s.count; }
   const ms = Math.round(performance.now() - t0);

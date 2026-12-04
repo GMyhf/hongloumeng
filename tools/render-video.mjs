@@ -16,6 +16,14 @@
 //   node tools/render-video.mjs --encode-only [--audio music.m4a] [--codec h265]          用已有帧重新编码
 //   node tools/render-video.mjs --frames 1:0,6:90 --w 960 --h 540 --spp 4               只渲染指定帧（段号从 1 起）验证，不编码
 //
+// 第 5 轮 lod：页面带 ?video=1 打开（成片模式，src/video/film.js）：植被、叠石、道具 / 花草按整条路线预排的时间表选档，
+// 换档跨 0.8 s 抖动淡变；地形与景区精度把路线机位当作额外视点。相关选项：
+//   --lodH 2160          选档用的画面高度（默认 = --h）：低分辨率试渲按 4K 选档，跳档位置与正式成片一致
+//   --film-lod off       退回原来的逐帧按机位选档（对比用）；route = 整条路线恒定档；window（默认）= 时间窗 + 淡变
+//   --no-film            不带 ?video=1（完全是第 4 轮的行为，含构建期）
+//   --audit [--audit-step 1] [--audit-out f.json]   不渲染：沿路线逐帧 applyShot，统计各系统画面内对象的换档次数（见 player.js __lodAudit）
+//   --params "k=v&k2=v2" 额外的页面参数（调试开关，如 shadowProxy=0）
+//
 // 编码（perf r4 定稿）：
 //   --codec h264|h265（默认 h264）  --crf <n>（默认 h264 16 / h265 18；4K 下肉眼无损的量级）  --preset slow
 //   像素格式 yuv420p、BT.709 标记、30 fps、+faststart；h265 带 hvc1 标签（QuickTime / Safari 可播）。
@@ -159,6 +167,10 @@ async function renderAttempt(server, setBrowser) {
   page.on('console', (m) => { const t = m.text(); if (m.type() === 'error' && !t.includes('Failed to load resource')) console.log('[page:error]', t); });
   page.on('pageerror', (e) => console.log('[page:error]', e.message));
   const qs = new URLSearchParams({ quality: QUALITY, w: String(W), h: String(H), mode: 'still', shot: '1' });
+  if (!args['no-film']) qs.set('video', '1');
+  if (args.lodH) qs.set('lodH', String(args.lodH));
+  if (args['film-lod']) qs.set('filmLod', String(args['film-lod']));
+  for (const [k, v] of new URLSearchParams(String(args.params || ''))) qs.set(k, v);
   const t0 = Date.now();
   await page.goto(`http://127.0.0.1:${server.port}/index.html?${qs}`, { waitUntil: 'load', timeout: 3600 * 1000 });
   await page.waitForFunction('window.__READY === true || !!window.__RENDER_ERROR', { timeout: 3600 * 1000, polling: 500 });
@@ -173,6 +185,22 @@ async function renderAttempt(server, setBrowser) {
       const t = await page.evaluate((x, z, r) => window.__nearTrees(x, z, r), x, z, r || 6);
       const fp = await page.evaluate((x, z) => (window.engine?.footprints?.query(x, z, 1.2) || []).map((it) => it.tag || '?'), x, z);
       console.log(`[probe] (${x}, ${z}) r ${r || 6}: ${t.map((o) => `${o.sp}@${o.x},${o.z} h${o.h} cr${o.crown} d${o.d}`).join('; ') || '无'}  | 1.2 m 内占地: ${fp.join(',') || '无'}`);
+    }
+    return 0;
+  }
+  if (args.audit) {
+    const ta = Date.now();
+    const res = await page.evaluate(async (o) => await window.__lodAudit(o), { step: Number(args['audit-step'] || 1), minPx: Number(args['audit-px'] || 3) });
+    const f = args['audit-out'] ? path.resolve(ROOT, args['audit-out']) : path.join(OUT, 'lod_audit.json');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, JSON.stringify(res, null, 1));
+    console.log(`[video] LOD 审计（${res.mode}）：${res.frames} 帧，画面内换档 ${res.total} 次 ${JSON.stringify(res.systems)}（${((Date.now() - ta) / 1000).toFixed(0)} s）→ ${path.relative(ROOT, f)}`);
+    console.log(`[video]   每秒换档：${res.perSecond.join(' ')}`);
+    if (res.hash) console.log(`[video]   布置指纹：${JSON.stringify(res.hash)}`);
+    for (const w of res.worst.slice(0, 12)) console.log(`[video]   f${w.frame}（${w.t} s）${w.n} 次 ${JSON.stringify(w.sys)}`);
+    if (res.film && Object.keys(res.film).length) {
+      const agg = {}; for (const [k, v] of Object.entries(res.film)) { const g = k.split(':')[0]; agg[g] ||= { n: 0, switches: 0 }; agg[g].n += v.n; agg[g].switches += v.switches; }
+      console.log(`[video]   时间表（淡变换档）：${JSON.stringify(agg)}`);
     }
     return 0;
   }
@@ -347,5 +375,6 @@ if (args.plan) {
   process.exit(0);
 }
 if (!args['encode-only']) await renderFrames();
-if (frameFilter || args.check || args.probe) console.log('[video] --frames / --check / --probe：跳过编码');
+if (args.audit) process.exit(0);
+if (frameFilter || args.check || args.probe || args.audit) console.log('[video] --frames / --check / --probe / --audit：跳过编码');
 else encode();

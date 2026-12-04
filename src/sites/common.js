@@ -13,6 +13,7 @@ import { asRng, tileKeyOf } from '../arch-cn/hall.js';
 import { heightAt, waterSDF } from '../world/heightfield.js';
 import { headingToRotY } from '../world/layout.js';
 import { SHOTS } from '../world/shots.js';
+import { filmViews } from '../video/film.js';
 
 const FACE = { S: 0, N: 180, E: -90, W: 90 };
 
@@ -32,10 +33,13 @@ export function norm(spec) {
 export function spanOf(half) { return half[0] + 2 * half.slice(1).reduce((a, b) => a + b, 0); }
 
 // ------------------------------------------------------------------ 镜头距离 LOD
-/** 点到各镜头的"可见距离"：只计入点在该镜头视锥（略放宽）内的镜头；都看不到时返回 Infinity */
+/** 点到各镜头的"可见距离"：只计入点在该镜头视锥（略放宽）内的镜头；都看不到时返回 Infinity
+ *  第 5 轮 lod：成片模式（?video=1）下漫游路线的机位（每 0.5 s 一个）也算作镜头——路线近处经过的景区按近距离定精度，
+ *  整片不换；静帧（不带 ?video=1）filmViews() 为空，结果不变。默认不开（会挪动植被布置，见 video/film.js BUILD），?filmBuild=sites,rock,terrain 打开。 */
+const VIEWS = [...SHOTS, ...filmViews(0.5, 'sites')];
 export function viewDistance(x, z, r = 30) {
   let best = Infinity;
-  for (const s of SHOTS) {
+  for (const s of VIEWS) {
     const [px, py, pz] = s.pos, [tx, ty, tz] = s.target;
     const f = new THREE.Vector3(tx - px, ty - py, tz - pz).normalize();
     const d = new THREE.Vector3(x - px, 2 - py, z - pz);

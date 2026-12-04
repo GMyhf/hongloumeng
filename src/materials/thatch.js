@@ -109,7 +109,11 @@ const M_COLOR = /* glsl */ `
   else { vec2 t = normalize(vec2(-N.z, N.x) + 1e-5); q = vec2(dot(cgP.xz, t), cgP.y); }
   vec3 p = cgP;
   vec4 lo = cgN4(p * 0.4), mi = cgN4(cgR1 * p * 2.3 + 1.0), hi = cgN4(cgR2 * p * 11.0);
+  // r5 detail：像素足迹；草筋、细裂纹、高频斑按它截断 / 抗锯齿（原来固定宽度，远处闪）
+  float fpM = max(max(length(dFdx(cgP)), length(dFdy(cgP))), 1e-5);
+  hi = mix(vec4(0.5), hi, 1.0 - smoothstep(0.22, 0.5, fpM * 11.0));
   vec3 c = uMudC;
+  c *= 1.0 + 0.14 * (1.0 - smoothstep(0.22, 0.5, fpM * 60.0)) * (cgN4(cgR1 * p * 60.0 + 4.0).w - 0.5);   // 泥面砂粒
   c *= 0.84 + 0.26 * lo.x + 0.1 * hi.x;
   // 夯土层理：每层约 0.14 m（版筑），层缝略暗、层面微凸
   float lay = q.y / 0.14 + 0.35 * cgN4(vec3(q.x * 0.7, 0.0, 5.0)).x;
@@ -118,14 +122,15 @@ const M_COLOR = /* glsl */ `
   c *= 1.0 - 0.18 * seam;
   // 草筋：浅色短纹（随机方向的细长斑）
   vec2 sq = q * vec2(26.0, 9.0);
-  float straw = smoothstep(0.78, 0.92, cgN4(vec3(sq, 2.0)).y) * smoothstep(0.4, 0.7, hi.z);
+  float straw = smoothstep(0.78, 0.92, cgN4(vec3(sq, 2.0)).y) * smoothstep(0.4, 0.7, hi.z) * (1.0 - smoothstep(0.22, 0.5, fpM * 26.0));
   c = mix(c, vec3(0.50, 0.42, 0.26), straw * 0.55);
   // 泥皮剥落：成片稍深稍红的底层
   float peel = smoothstep(0.62, 0.7, mi.x);
   c = mix(c, c * vec3(0.82, 0.74, 0.66), peel * 0.7);
   // 细裂纹
   vec3 vr = cgVoronoi2(q * 3.5);
-  float crack = (1.0 - smoothstep(0.0, 0.035, vr.y - vr.x)) * smoothstep(0.5, 0.8, lo.z);
+  float cw = 0.035 + fpM * 3.5;
+  float crack = (1.0 - smoothstep(0.0, cw, vr.y - vr.x)) * smoothstep(0.5, 0.8, lo.z) * (0.035 / cw);
   c *= 1.0 - 0.35 * crack;
   // 雨渍（自墙顶下流）与墙脚返潮、泥溅
   if (!horiz) {
@@ -150,7 +155,7 @@ const M_NORMAL = /* glsl */ `
     vec3 grad = (hx * r1 + hy * r2) / (abs(det) > 1e-12 ? det : 1e-12);
     vec3 n = -grad * 0.006 * k;
     vec4 mi = cgN4(cgP * 7.0);
-    n += (mi.xyz - 0.5) * 0.16;
+    n += (mi.xyz - 0.5) * 0.16 * (1.0 - smoothstep(0.22, 0.5, max(length(dx), length(dy)) * 7.0));   // r5 detail：按足迹截断
     cgBump = clamp(n - cgN * dot(n, cgN), -0.6, 0.6);
   }
 `;

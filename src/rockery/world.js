@@ -5,6 +5,7 @@ import * as HF from '../world/heightfield.js';
 import * as L from '../world/layout.js';
 import { SHOTS } from '../world/shots.js';
 import { revetment, shoreCluster, taihuGroup, yellowBand, steps, yellowPile } from './compose.js';
+import { filmViews } from '../video/film.js';
 
 const { heightAt, waterSDF } = HF;
 // 第 2 轮：'rockface'（翠嶂与陡坎 SDF 石壁的占地）也是自己的——第 1 轮漏了它，凸碧南坎的坎脚落石全被自己的石壁挡掉（0/33）
@@ -333,7 +334,10 @@ export function buildWorldRockery(engine, batch) {
   const fpr = engine.footprints;
   const reg = (list, tag = 'rock') => { for (const f of list) fpr.addCircle(f.x, f.z, f.r, tag); };
   const lodHi = 120;
-  const lod = (x, z) => { const d = camDist(x, 1, z); return d < lodHi ? 0 : d < 320 ? 1 : 2; };
+  // 第 5 轮 lod：成片模式（?video=1）下漫游路线 120 m 内经过的石头也用精模组（只把 1 → 0：精 / 粗组的随机数消耗相同，
+  // 布置与占地不变；2 档（> 320 m）另有省下皮的分支，会改变随机数序列，不动）。静帧 filmViews() 为空，不变。
+  const FV = filmViews(0.5, 'rock');
+  const lod = (x, z) => { const d = camDist(x, 1, z); const l = d < lodHi ? 0 : d < 320 ? 1 : 2; return l === 1 && FV.length && camDist(x, 1, z, FV) < lodHi ? 0 : l; };
   const ground = (x, z) => heightAt(x, z);
   const info = { revetLength: 0, clusters: 0, bands: 0, peaks: 0, slots: 0 };
   const dens = engine.quality.density ?? 1;

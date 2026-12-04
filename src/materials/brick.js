@@ -58,6 +58,12 @@ const COLOR = /* glsl */ `
   q += uBP.w * 3.7;
   vec3 p = cgP + uBP.w * 5.0;
   vec4 lo = cgN4(p * 0.3), mi = cgN4(cgR1 * p * 2.1), hi = cgN4(cgR2 * p * 17.0);
+  // r5 detail：像素足迹（米/像素）；高频项按它截断（3D 噪声纹理没有 mipmap，原来远处直接闪）
+  float fpB = max(max(length(dFdx(cgP)), length(dFdy(cgP))), 1e-5);
+  float wHi = 1.0 - smoothstep(0.22, 0.5, fpB * 17.0);
+  hi = mix(vec4(0.5), hi, wHi);
+  float wGr = 1.0 - smoothstep(0.22, 0.5, fpB * 70.0);
+  vec4 gr = mix(vec4(0.5), cgN4(cgR1 * p * 70.0 + 3.0), wGr);   // 约 1.4 cm 的石材 / 灰面颗粒
   vec3 c = uBC;
   cnBRough = 0.86;
   cnBH = 0.0;
@@ -66,10 +72,18 @@ const COLOR = /* glsl */ `
     float L = uBP.z, H = vid < 0.5 ? uBP.y : uBP.z * (vid > 4.5 ? 0.5 : 1.0);
     vec2 b = cnBond(q, L, H);
     float joint = vid < 0.5 ? 0.006 : 0.004;
-    float m = 1.0 - smoothstep(joint, joint + 0.006, b.x);
+    // r5 detail：砖缝按像素足迹抗锯齿——缝比像素窄时加宽、按覆盖率降对比；砖本身小到几个像素时退回平均覆盖率（不出摩尔纹）
+    float jw = joint + 0.003, aa = fpB * 0.75;
+    float m = (1.0 - smoothstep(jw - aa, jw + aa, b.x)) * clamp(jw / max(aa, jw), 0.0, 1.0);
+    float mMean = clamp(2.0 * jw * (1.0 / L + 1.0 / H), 0.0, 1.0);
+    m = mix(mMean, m, 1.0 - smoothstep(0.12, 0.3, fpB / min(L, H)));
     vec3 bc = c * (0.8 + 0.4 * b.y) * (0.9 + 0.2 * lo.x);
     bc = mix(bc, bc * vec3(1.06, 1.0, 0.94), step(0.8, cgHash11(b.y * 91.0)));
     bc *= 0.94 + 0.12 * hi.x;
+    bc *= 0.9 + 0.2 * gr.x;   // r5 detail：砖面 / 石面颗粒
+    // r5 detail：方砖、条砖边角磨损（砖边 2–4 cm 略暗略毛），按足迹截断
+    float wEd = 1.0 - smoothstep(0.2, 0.45, fpB / 0.03);
+    bc *= 1.0 - wEd * 0.1 * (1.0 - smoothstep(jw, jw + 0.03, b.x)) * (0.5 + gr.y);
     c = mix(bc, uMC * (0.85 + 0.2 * mi.x), m);
     cnBH = -m;
     cnBRough = 0.84 + 0.1 * m;
@@ -94,6 +108,8 @@ const COLOR = /* glsl */ `
   } else if (vid < 2.5) {
     // 粉墙
     c *= 0.9 + 0.12 * lo.x + 0.04 * hi.y;
+    c *= 0.96 + 0.08 * gr.z;   // r5 detail：白灰抹面的砂粒与抹子纹（细颗粒，远处退回均值）
+    c *= 1.0 - 0.05 * wHi * smoothstep(0.55, 0.8, cgN4(vec3(q.x * 9.0, q.y * 2.5, 7.0)).y);
     float drip = cgN4(vec3(q.x * 2.0, q.y * 0.2, 3.0)).x;
     c = mix(c, c * vec3(0.78, 0.78, 0.74), smoothstep(0.5, 0.9, drip) * 0.6);
     float base = 1.0 - smoothstep(0.0, 0.9 + 0.5 * lo.y, cgO.y - vCgAux.z);
@@ -103,10 +119,12 @@ const COLOR = /* glsl */ `
     // 虎皮石：Voronoi 石块 + 白灰勾缝
     vec3 vr = cgVoronoi2(q * 2.4);
     float edge = vr.y - vr.x;
-    float m = 1.0 - smoothstep(0.04, 0.1, edge);
+    float aaT = fpB * 2.4 * 0.8;   // r5 detail：勾缝按足迹抗锯齿
+    float m = (1.0 - smoothstep(0.04 - aaT, 0.1 + aaT, edge)) * clamp(0.07 / max(0.07, aaT * 2.0), 0.0, 1.0);
     vec3 sc = c * (0.6 + 0.8 * vr.z);
     sc = mix(sc, sc * vec3(1.25, 1.05, 0.8), step(0.6, cgHash11(vr.z * 53.0)) * 0.6);
     sc *= 0.85 + 0.3 * hi.x;
+    sc *= 0.88 + 0.24 * gr.x;   // r5 detail：石面颗粒
     c = mix(sc, uMC, m);
     cnBH = -m + 0.4 * smoothstep(0.1, 0.4, edge);
     cnBRough = 0.9;
@@ -115,6 +133,7 @@ const COLOR = /* glsl */ `
     vec3 vr = cgVoronoi2(q * 14.0);
     float r = vr.x;
     float stone = 1.0 - smoothstep(0.25, 0.42, r);
+    stone = mix(0.55, stone, 1.0 - smoothstep(0.12, 0.3, fpB * 14.0));   // r5 detail：卵石小到几个像素时退回平均
     vec3 sc = mix(vec3(0.42, 0.40, 0.36), vec3(0.16, 0.16, 0.17), step(0.55, vr.z));
     sc = mix(sc, vec3(0.45, 0.33, 0.22), step(0.85, vr.z));
     c = mix(uMC * (0.8 + 0.3 * lo.x), sc * (0.85 + 0.3 * hi.x), stone);
@@ -136,7 +155,8 @@ const NORMAL = /* glsl */ `
     vec3 grad = (hx * r1 + hy * r2) / (abs(det) > 1e-12 ? det : 1e-12);
     vec3 n = -grad * 0.003 * k;
     vec4 mi = cgN4(cgP * 23.0);
-    n += (mi.xyz - 0.5) * 0.1;
+    float fpN = max(max(length(dx), length(dy)), 1e-5);
+    n += (mi.xyz - 0.5) * 0.1 * (1.0 - smoothstep(0.22, 0.5, fpN * 23.0));   // r5 detail：法线噪声按足迹截断（原来远处闪）
     cgBump = clamp(n - cgN * dot(n, cgN), -0.6, 0.6);
   }
 `;

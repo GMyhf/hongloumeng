@@ -42,6 +42,10 @@ export const SHADOW_CULL = {
   farProxy: true,       // 大网格在远级联换低模（见 farProxy）
   farFrom: 2, farTexels: 1.5, farMinTris: 20000,
   meshFarFrom: 1,       // 大网格从第几级级联起换低模
+  // 第 5 轮 lod：成片模式（video/player.js 设置）下阴影低模 / 子纹素剔除用的每级联固定纹素（米）。null = 用当前级联的实际纹素。
+  // 实际纹素随机位逐帧贴合（fitCascades）连续变化，低模格距按 √2 档量化：运镜中整级联的树影、远处屋面影会一起换档；
+  // 固定纹素后这些选择整片不变（级联切换本身由 CSM 的淡入淡出区过渡）。
+  fixedTexel: null,
   lodResolver: null,    // (源实例网格, 级联) → 阴影用几何 | null（不投影）| undefined（不换）   // 阴影通道里换用 userData.shadowGeometry（地形背光面子集等）
   cullUnbounded: true,  // 阴影通道里把 frustumCulled = false 的实例网格（植被分页、道具 LOD）换成逐级联代理
   stats: { tested: 0, culledView: 0, culledTexel: 0, culledCascade: 0 },
@@ -49,6 +53,8 @@ export const SHADOW_CULL = {
 
 const _s = new THREE.Sphere();
 const _m = new THREE.Matrix4();
+/** 级联 c 用于低模 / 剔除选择的纹素：成片模式取固定值 */
+const decTexel = (c, actual) => (SHADOW_CULL.fixedTexel && c >= 0 && SHADOW_CULL.fixedTexel[c] ? SHADOW_CULL.fixedTexel[c] : actual);
 const _key = [];
 
 /** 计算对象的世界包围球（InstancedMesh 用实例包围球）；没有则返回 null */
@@ -119,11 +125,12 @@ function shadowTest(o) {
   if (S.sliceCull && S.slices && S.cascade >= 0 && o.__shSw && !S.slices[S.cascade]?.intersectsSphere(o.__shSw)) { S.stats.culledSlice = (S.stats.culledSlice || 0) + 1; return false; }
   // 子像素投影者：普通网格看整体包围球；实例网格看单个实例（草、荷叶、芦苇、碎石在远级联里只是噪点）
   if (S.texel > 0) {
+    const tx = decTexel(S.cascade, S.texel);
     if (o.isInstancedMesh) {
-      if (instRadius(o) * 2 < S.texel * S.instTexels) { S.stats.culledTexel++; return false; }
+      if (instRadius(o) * 2 < tx * S.instTexels) { S.stats.culledTexel++; return false; }
     } else {
       const s = worldSphere(o, _s);
-      if (s && s.radius * 2 < S.texel) { S.stats.culledTexel++; return false; }
+      if (s && s.radius * 2 < tx) { S.stats.culledTexel++; return false; }
     }
   }
   return true;
@@ -265,7 +272,7 @@ function beginUnbounded(scene, lights) {
     _pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     const f = new THREE.Frustum().setFromProjectionMatrix(_pv);
     void _fr;
-    return { frustum: f, texel: Math.min(S.widths[i] ?? Infinity, S.heights?.[i] ?? Infinity) / S.mapSize };
+    return { frustum: f, texel: decTexel(i, Math.min(S.widths[i] ?? Infinity, S.heights?.[i] ?? Infinity) / S.mapSize) };
   });
   if (!UNB.group) { UNB.group = new THREE.Group(); UNB.group.name = 'shadow-proxies'; UNB.group.matrixAutoUpdate = false; UNB.group.matrixWorldAutoUpdate = false; }
   const grp = UNB.group;
@@ -367,7 +374,7 @@ function farProxy(o) {
   const e = o.matrixWorld.elements;
   const sc = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10])) || 1;
   const t0 = performance.now();
-  const g = decimateCell(g0, (S.texel * S.farTexels) / sc);
+  const g = decimateCell(g0, (decTexel(S.cascade, S.texel) * S.farTexels) / sc);
   S.stats.proxyMs = (S.stats.proxyMs || 0) + performance.now() - t0;
   if (g === g0) { if (o.__shGeo0) o.geometry = g0; return; }
   if (g.boundingSphere !== g0.boundingSphere) { if (g0.boundingSphere === null) g0.computeBoundingSphere(); g.boundingSphere = g0.boundingSphere; }

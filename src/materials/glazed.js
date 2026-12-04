@@ -153,6 +153,13 @@ const COLOR = /* glsl */ `
   c = mix(c, dustC, dust * (cnTileGlazed > 0.5 ? 0.22 : 0.12));
   // 积尘：朝上的面更多
   c = mix(c, dustC, clamp(cgN.y, 0.0, 1.0) * 0.08 * (0.5 + lo.z));
+  // r5 detail：瓦面细颗粒（陶土气孔、苔点，约 1.5 cm / 4 cm），按像素足迹截断，远处退回均值；琉璃瓦减半
+  {
+    float fpT = max(max(length(dFdx(cgP)), length(dFdy(cgP))), 1e-5);
+    float wG1 = 1.0 - smoothstep(0.22, 0.5, fpT * 25.0), wG2 = 1.0 - smoothstep(0.22, 0.5, fpT * 65.0);
+    float gk = cnTileGlazed > 0.5 ? 0.5 : 1.0;
+    c *= 1.0 + gk * (0.12 * wG1 * (cgN4(cgR2 * cgP * 25.0 + 1.0).x - 0.5) + 0.16 * wG2 * (cgN4(cgR1 * cgP * 65.0 + 2.0).y - 0.5));
+  }
   // 缝隙
   c = mix(c, vec3(0.03), clamp(vCgAux.x, 0.0, 1.0) * 0.5);
   diffuseColor.rgb *= c;

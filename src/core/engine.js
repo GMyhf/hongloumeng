@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { installAtmosphere, ATMO } from './atmosphere.js';
 import { Lighting, SUN } from './lighting.js';
 import { createSky, SKY } from './sky.js';
-import { Pipeline, GRADE } from './pipeline.js';
+import { Pipeline, GRADE, reconJitter } from './pipeline.js';
 import { Footprints } from './footprints.js';
 import { CG_DFG_FIX_GLSL } from './materials.js';
 import { RNG, halton } from './rng.js';
@@ -301,9 +301,8 @@ export class Engine {
     this._savedPos = cam.position.clone();
     cam.updateProjectionMatrix();
     const P = cam.projectionMatrix.elements;
-    // 2px-wide tent filter via Halton jitter (smoother than a box filter)
-    const tent = (u) => (u < 0.5 ? Math.sqrt(2 * u) - 1 : 1 - Math.sqrt(2 - 2 * u));
-    const jx = tent(halton(i + 1, 2)) * 0.9, jy = tent(halton(i + 1, 3)) * 0.9;
+    // 第 5 轮 look：重建滤波核（Halton 抖动重要性采样）由 pipeline.reconJitter 给出：Blackman-Harris r=1 px（原 ±0.9 px tent）
+    const [jx, jy] = reconJitter(i);
     P[8] += (2 * jx) / this.width;
     P[9] += (2 * jy) / this.height;
     if (dof && dof.aperture > 0 && dof.focus > 0) {

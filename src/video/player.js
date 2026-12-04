@@ -6,13 +6,21 @@
 // sub-pixel jitter, soft-shadow jitter (and DOF) all vary per sub-frame → true motion blur + AA.
 //
 // 漫游段（seg.tour，src/video/route.js）：每帧先用"本帧中心时刻的机位"调一次 engine.applyShot（合成镜头 id 'tour'，
-// 观感取 LOOKS[seg.look]），各模块的按镜头 LOD（植被、叠石、道具）与实例剔除（instcull）随机位走；
-// 地形的镜头 LOD 只认定稿镜头，漫游时用全园网格。方案恒为白天（schemeOf('tour') === 'day'）。
+// 观感取 LOOKS[seg.look]）。方案恒为白天（schemeOf('tour') === 'day'）。
+// 第 5 轮 lod：成片模式（?video=1，render-video.mjs 打开页面时带上）下，植被、叠石、道具 / 花草的选档不再随机位逐帧走，
+// 而是查 src/video/film.js 按整条路线预排的时间表（提前换细、换档跨 0.8 s 抖动淡变：子样本之间重排在淡变的系统）；
+// instcull 的远处粗模关闭；地形用按整条路线规划的网格（terrain/shotlod.js 'tour' 集）。实例的视锥剔除仍逐帧做（画面外，不可见）。
+//   ?filmLod=off 退回原来的逐帧按机位选档（对比用）；?lodH=2160 低分辨率试渲按 4K 的画面高度选档。
+//   window.__lodAudit({ step, from, to })：不渲染，沿路线逐帧 applyShot，统计各系统"画面内可见对象的换档次数"。
 import * as THREE from 'three';
 import { FPS, XFADE, SHUTTER, SEQUENCE, TOUR, cameraAt } from './sequence.js';
 import { LOOKS } from '../world/looks.js';
 import { heightAt } from '../world/heightfield.js';
 import { SKY } from '../core/sky.js'; // perf r3：重做帧时复原逐样本计数
+import { FILM, filmSubSample } from './film.js';
+import { SHADOW_CULL } from '../core/shadowcull.js';
+import { allSets } from '../props/lod.js';
+import { ROCK_BATCHES } from '../rockery/batch.js';
 
 const smooth01 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -41,8 +49,39 @@ function tourShot(engine, seg, t) {
   return { shot, cam: c };
 }
 
+/** 成片模式：本帧的时间表状态（applyShot 之前设好，各系统的 onShot 按子样本 0 选档） */
+function filmFrame(frame, spp) {
+  FILM.active = FILM.on;
+  FILM.frame = frame; FILM.t = frame / FPS; FILM.spp = Math.max(1, spp); FILM.sub = 0;
+  for (const s of FILM.systems) s.key = frame + ':0';
+}
+
+/**
+ * 成片模式：阴影低模 / 子纹素剔除用的每级联固定纹素（core/shadowcull.js SHADOW_CULL.fixedTexel）。
+ * 取路线起点视场角下 three 默认级联盒子（只取决于投影，与机位无关）的纹素 × 0.7（贴合后的盒子通常约为默认的 0.6–0.8），
+ * 与从哪一帧开始渲染无关（断点续渲一致）。
+ */
+function filmShadowTexel(engine) {
+  if (SHADOW_CULL.fixedTexel || !FILM.on || FILM.mode === 'off') return;
+  const cam = engine.camera, L = engine.lighting, csm = L?.csm;
+  if (!csm) return;
+  const fov = cam.fov, asp = cam.aspect, near = cam.near, far = cam.far;
+  cam.fov = TOUR.at(0).fov; cam.aspect = engine.width / engine.height; cam.near = 0.5; cam.far = 60000; cam.updateProjectionMatrix();
+  L.refreshCSM();
+  SHADOW_CULL.fixedTexel = csm.lights.map((l) => (0.7 * 2 * (l.shadow.camera.userData.__defHW0 ?? 0)) / (csm.shadowMapSize || SHADOW_CULL.mapSize) || null);
+  cam.fov = fov; cam.aspect = asp; cam.near = near; cam.far = far; cam.updateProjectionMatrix();
+  L.refreshCSM();
+  console.log(`[film] 阴影低模固定纹素：${SHADOW_CULL.fixedTexel.map((t) => (t ?? 0).toFixed(3)).join(' / ')} m`);
+}
+
 export function setupVideo(engine, SHOTS) {
   const shotById = (id) => SHOTS.find((s) => String(s.id) === String(id));
+  if (FILM.on) {
+    FILM.H = Number(engine.params?.get?.('lodH')) || engine.height;
+    // instcull 的"远处小实例换粗模"按当前机位的投影像素选，运镜中会跳档：成片模式关闭（只保留视锥剔除）
+    if (FILM.mode !== 'off' && engine.instCull) engine.instCull.lod = false;
+    console.log(`[film] 成片 LOD：${FILM.mode}，选档画面高 ${FILM.H} px`);
+  }
   const segs = SEQUENCE.map((g, i) => {
     const last = i === SEQUENCE.length - 1;
     // every segment except the last carries the cross-dissolve tail (already included in dur)
@@ -56,12 +95,15 @@ export function setupVideo(engine, SHOTS) {
     const seg = segs[si];
     let shot, camAt;
     if (seg.tour) {
-      // 每帧按中心时刻的机位重设镜头（LOD、实例剔除、观感渐变）；子帧只动相机
+      // 每帧按中心时刻的机位重设镜头（实例剔除、观感渐变；成片模式下 LOD 查时间表）；子帧只动相机
+      filmFrame(frame, spp);
+      filmShadowTexel(engine);
       const r = tourShot(engine, seg, frame / FPS);
       engine.applyShot(r.shot);
       shot = r.shot; current = -1;
       camAt = (tLocal) => TOUR.at(tLocal);
     } else {
+      FILM.active = false;
       shot = shotById(seg.shot);
       if (current !== si) { engine.applyShot(shot); current = si; }
       camAt = (tLocal) => cameraAt(shot, seg, tLocal / seg.dur);
@@ -84,6 +126,8 @@ export function setupVideo(engine, SHOTS) {
       cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
       if (c.dof) engine.shot.dof = c.dof;
       engine.setTime(seg.time + tLocal + timeShift); // timeShift: retry knob for a frame that hung the GPU
+      // 成片：本帧有对象在淡变的系统按子样本 i 重排（抖动淡变）；重做（i 从 0 重来）时同样按 i 排
+      if (seg.tour) filmSubSample(i);
       if (i === 0) engine.lighting.refreshCSM();
       engine.lighting.updateLens?.();
       engine.renderSample(i, { jitter: true });
@@ -108,6 +152,78 @@ export function setupVideo(engine, SHOTS) {
     }
     if (lit < 2) throw new Error('blank frame (render produced no image)');
     return engine.canvas.toDataURL('image/png');
+  };
+
+  /**
+   * LOD 跳档审计（第 5 轮 lod）：不渲染，沿路线每 step 帧调一次 applyShot（与正式渲染同一条路径），读各系统给每个对象
+   * 选的档，统计"相邻两次采样都在画面内（真实视锥）、投影直径 ≥ minPx 像素、档却变了"的对象数 = 跳档次数。
+   * 成片模式下读的是不含淡变的目标档：换档都跨 FILM.fade 秒淡变，单列为"淡变换档"。
+   * 返回 { frames, mode, systems: { 名: { items, switches } }, total, perSecond: [每秒跳档数], worst: [{ frame, t, n, sys }] }
+   */
+  window.__lodAudit = async ({ step = 1, from = 0, to = Infinity, minPx = 3, si = 0 } = {}) => {
+    const seg = segs[si];
+    if (!seg?.tour) return { error: 'segment is not a tour' };
+    const H = FILM.H || engine.height;
+    const cols = [];
+    // 植被：v.ctr = (x, 冠中心 y, z, 高)；档 = v.drawnLv（127 = 不画）
+    for (const v of engine.registry.vegetation?.variants || []) {
+      if (!v.inst.length) continue;
+      cols.push({ sys: 'vegetation', n: v.inst.length, sph: (i, o) => { o[0] = v.ctr[i * 4]; o[1] = v.ctr[i * 4 + 1]; o[2] = v.ctr[i * 4 + 2]; o[3] = v.ctr[i * 4 + 3] * 0.5; }, lv: (i) => (v.drawnLv ? v.drawnLv[i] : 127) });
+    }
+    // 道具 / 花草（InstSet）：档 = lastLevel（levels.length = 不画）
+    for (const st of allSets()) {
+      if (!st.items.length) continue;
+      const it = st.items;
+      cols.push({ sys: 'instset', name: st.name, n: it.length, sph: (i, o) => { o[0] = it[i].x; o[1] = it[i].y + it[i].size * 0.5; o[2] = it[i].z; o[3] = it[i].size * 0.5; }, lv: (i) => (st.lastLevel ? st.lastLevel[i] : -1) });
+    }
+    // 叠石分档
+    for (const b of ROCK_BATCHES) for (const T of b._tiers || []) {
+      cols.push({ sys: 'rockery', n: T.mats.length, sph: (i, o) => { o[0] = T.sph[i * 4]; o[1] = T.sph[i * 4 + 1]; o[2] = T.sph[i * 4 + 2]; o[3] = T.sph[i * 4 + 3]; }, lv: (i) => (T.lastLevel ? T.lastLevel[i] : -1) });
+    }
+    const prev = cols.map((c) => new Int16Array(c.n).fill(-999));
+    const res = { mode: FILM.on ? FILM.mode : 'nofilm', step, minPx, frames: 0, systems: {}, total: 0, perSecond: [], worst: [] };
+    for (const c of cols) { res.systems[c.sys] ||= { items: 0, switches: 0 }; res.systems[c.sys].items += c.n; }
+    const fr = new THREE.Frustum(), pm = new THREE.Matrix4(), sp = new THREE.Sphere(), o = [0, 0, 0, 0];
+    const nF = Math.min(seg.frames - 1, to);
+    for (let f = from; f <= nF; f += step) {
+      filmFrame(f, 1);
+      engine.applyShot(tourShot(engine, seg, f / FPS).shot);
+      const cam = engine.camera;
+      cam.updateMatrixWorld(true);
+      fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      const focal = H / (2 * Math.tan((cam.fov * Math.PI) / 360)), cp = cam.position;
+      let nFrame = 0; const bySys = {};
+      cols.forEach((c, ci) => {
+        const P = prev[ci];
+        for (let i = 0; i < c.n; i++) {
+          c.sph(i, o);
+          sp.center.set(o[0], o[1], o[2]); sp.radius = o[3];
+          const d = Math.max(0.5, Math.hypot(o[0] - cp.x, o[1] - cp.y, o[2] - cp.z));
+          const vis = (2 * o[3] * focal) / d >= minPx && fr.intersectsSphere(sp);
+          const l = c.lv(i);
+          if (vis && P[i] !== -999 && P[i] !== l) { nFrame++; bySys[c.sys] = (bySys[c.sys] || 0) + 1; res.systems[c.sys].switches++; }
+          P[i] = vis ? l : -999;
+        }
+      });
+      res.frames++; res.total += nFrame;
+      const sec = Math.floor(f / FPS);
+      res.perSecond[sec] = (res.perSecond[sec] || 0) + nFrame;
+      if (nFrame) res.worst.push({ frame: f, t: +(f / FPS).toFixed(2), n: nFrame, sys: bySys });
+      if (f % 300 === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+    res.worst.sort((a, b) => b.n - a.n); res.worst = res.worst.slice(0, 30);
+    for (let k = 0; k < res.perSecond.length; k++) res.perSecond[k] ||= 0;
+    res.film = FILM.stats;
+    // 布置指纹：成片模式的构建期改动（景区精度、叠石精模组）不应挪动任何树、石、花草
+    let h = 2166136261;
+    const mix = (v) => { h = Math.imul(h ^ Math.round(v * 100), 16777619) >>> 0; };
+    for (const v of engine.registry.vegetation?.variants || []) for (const it of v.inst) { mix(it.x); mix(it.z); mix(it.h); }
+    const nVeg = h;
+    for (const st of allSets()) for (const it of st.items) { mix(it.x); mix(it.z); }
+    const nInst = h;
+    for (const b of ROCK_BATCHES) for (const T of b._tiers || []) for (let i = 0; i < T.sph.length; i++) mix(T.sph[i]);
+    res.hash = { veg: nVeg.toString(16), inst: nInst.toString(16), rock: h.toString(16), fp: engine.footprints.items?.length };
+    return res;
   };
 
   /** 调试：(x, z) 周围 r 米内的植被实例 [{ sp, x, z, y, h, crown, d }]（导演核对框景树、遮挡用） */
@@ -147,7 +263,9 @@ export function setupVideo(engine, SHOTS) {
     };
     const hits = [];
     let n = 0;
+    filmShadowTexel(engine);
     for (let t = 0; t <= seg.dur + 1e-6; t += dt) {
+      filmFrame(Math.round(t * FPS), 1);
       const { shot, cam: c } = tourShot(engine, seg, t);
       engine.applyShot(shot);
       engine.instCull?.release();

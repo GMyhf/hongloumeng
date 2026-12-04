@@ -6,11 +6,14 @@
 // 画面精度不变），按 512 m 桶合并以便视锥剔除和阴影剔除；并集网格保留（水面高度捕获、交互/自由机位用），
 // 只是在正式镜头下隐藏。地块按 (x0, z0, size, 邻块倍数) 缓存，镜头之间共用。
 //   ?terrainShotLod=0 关闭（对比用）
+// 第 5 轮 lod：成片模式（?video=1）下漫游镜头（id 'tour'）不再用并集网格（并集只认定稿镜头，路线上离镜头远的地方
+// 是 6 m 一格的兜底精度），而是按整条路线每 0.5 s 一个机位规划一套网格（同样的 K / 最小格距 / 岸线加密），整片不换。
 import * as THREE from 'three';
 import { planChunks, neighborFactors } from './lod.js';
 import { buildChunk } from './chunks.js';
 import { SHOTS } from '../world/shots.js';
 import { backFacingSubset } from '../core/shadowcull.js';
+import { FILM, filmViews } from '../video/film.js';
 
 const BUCKET = 512;
 
@@ -67,9 +70,9 @@ export function installShotLOD(engine, unionRoot, mat, planOpts) {
     for (const c of parent.children) c.visible = c === g;
     active = g;
   };
-  const buildSet = (shot) => {
+  const buildSet = (shot, views = [shot]) => {
     const t0 = performance.now();
-    const leaves = planChunks([shot], planOpts);
+    const leaves = planChunks(views, planOpts);
     const nbk = neighborFactors(leaves, planOpts.rootSize, planOpts.center);
     let reused = 0;
     const chunks = leaves.map((l, i) => {
@@ -102,6 +105,13 @@ export function installShotLOD(engine, unionRoot, mat, planOpts) {
     return g;
   };
   engine.onShot((shot) => {
+    if (shot.id === 'tour' && FILM.on && FILM.mode !== 'off' && filmViews(0.5, 'terrain').length) {
+      let g = sets.get('tour');
+      if (!g) { g = buildSet({ id: 'tour' }, filmViews(0.5)); sets.set('tour', g); }
+      show(g);
+      engine.ensurePatched?.();
+      return;
+    }
     const base = SHOTS.find((s) => String(s.id) === String(shot.id));
     const same = base && base.pos.every((v, i) => Math.abs(v - shot.pos[i]) < 1e-3) && base.target.every((v, i) => Math.abs(v - shot.target[i]) < 1e-3);
     if (!same) { show(null); return; }

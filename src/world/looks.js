@@ -178,6 +178,7 @@ LOOKS[13] = {
     uHighSat: 0.7,   // 亮处加饱和：AgX 把暖窗、灯笼漂成奶白，冷月暖灯的对比要靠它
     uPurkinje: [0.75, 0.12, 0.6],
     uBloom: 0.03, uLensGlare: 0, uLensRays: 0, uVignette: [0.4, 0.7],
+    uBloomTail: 1,   // 第 5 轮 look：月夜保持第 4 轮的月旁辉光（7 级等权），不随白天收窄
   },
 };
 

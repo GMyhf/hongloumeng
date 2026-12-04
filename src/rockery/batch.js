@@ -3,8 +3,13 @@
 import * as THREE from 'three';
 import { taihuMaterial, huangshiMaterial, qingshiMaterial } from '../materials/stone.js';
 import { decimate } from '../core/decimate.js';
+// 第 5 轮 lod：成片模式下按整条路线预排的时间表选档（src/video/film.js），换档跨 0.8 s 抖动淡变
+import { FILM, FilmSched, filmLodOn, registerFilmSystem, lodHeight } from '../video/film.js';
 
 const MATS = new Map();
+let BATCH_ID = 0; // 成片时间表的系统名去重
+/** 已生成分档网格的批次（成片 LOD 审计读 _tiers） */
+export const ROCK_BATCHES = [];
 /** 材质按石种共享（太湖石 / 黄石 / 青石） */
 export function stoneMat(set) {
   const kind = set.startsWith('taihu') ? 'taihu' : set.startsWith('huang') ? 'huang' : 'qing';
@@ -86,6 +91,8 @@ export class RockBatch {
         // 远景粗模（离所有镜头 > 170 m）与按镜头的粗档不投影：影子只有几个像素，却要在每个级联里再画一遍
         if (set.endsWith('Lo') || li === 2) { mesh.castShadow = false; mesh.userData.castShadow = false; }
         if (li === 1) mesh.userData.shadowCascades = 2;
+        // 成片模式：分档网格由时间表重排（子样本淡变时也会），不交给 instcull 压缩
+        if (FILM.on && geos.length > 1) mesh.userData.instCull = false;
         group.add(mesh);
         return mesh;
       });
@@ -103,6 +110,7 @@ export class RockBatch {
     }
     engine.add(group, { castShadow: true, receiveShadow: true });
     if (tiers.length) {
+      this._name = name + '#' + (++BATCH_ID); this._tiers = tiers; ROCK_BATCHES.push(this);
       const relod = () => this._relod(engine, tiers);
       engine.onShot(relod);
       if (engine.shot) relod();
@@ -111,20 +119,42 @@ export class RockBatch {
   }
 
   /** 按当前相机重新分档（投影直径按 941 px 高的画面计；4K 静帧按 2160 计，阈值随之放宽） */
-  _relod(engine, tiers) {
+  _relod(engine, tiers, quiet = false) {
     const cam = engine.camera;
     cam.updateMatrixWorld(true);
     const cp = cam.position;
-    const focal = (Math.max(941, engine.height || 941) * 0.5) / Math.tan((cam.fov * Math.PI) / 360);
+    const focal = (Math.max(941, lodHeight(engine.height) || 941) * 0.5) / Math.tan((cam.fov * Math.PI) / 360);
     const PX_HI = 110, PX_MID = 34;
     let n = [0, 0, 0], tris = [0, 0, 0];
+    const film = filmLodOn();
+    if (film && !this._film) {
+      // 成片时间表：每组一张，规则同下（投影直径按 max(941, 画面高) 计）
+      this._film = tiers.map((T, ti) => {
+        const { sph } = T;
+        T.film = new FilmSched('rock:' + this._name + ':' + ti, T.mats.length, (i, sm) => {
+          const f = (sm.focal * Math.max(941, FILM.H || 941)) / (FILM.H || 941);
+          const d = Math.max(1, Math.hypot(sph[i * 4] - sm.x, sph[i * 4 + 1] - sm.y, sph[i * 4 + 2] - sm.z));
+          const px = (2 * sph[i * 4 + 3] * f) / d;
+          return px > PX_HI ? 0 : px > PX_MID ? 1 : 2;
+        }, 3);
+        return T.film;
+      });
+      const all = this._film;
+      registerFilmSystem('rock:' + this._name, { fading: () => all.some((f) => f.fading()) }, () => this._relod(engine, tiers, true));
+    }
     for (const T of tiers) {
       const cnt = [0, 0, 0];
       const { mats, sph, meshes } = T;
+      const lv = (T.lastLevel ||= new Int8Array(mats.length));
       for (let i = 0; i < mats.length; i++) {
-        const d = Math.max(1, Math.hypot(sph[i * 4] - cp.x, sph[i * 4 + 1] - cp.y, sph[i * 4 + 2] - cp.z));
-        const px = (2 * sph[i * 4 + 3] * focal) / d;
-        const l = px > PX_HI ? 0 : px > PX_MID ? 1 : 2;
+        let l;
+        if (film) { l = T.film.level(i); lv[i] = T.film.hard(i); }
+        else {
+          const d = Math.max(1, Math.hypot(sph[i * 4] - cp.x, sph[i * 4 + 1] - cp.y, sph[i * 4 + 2] - cp.z));
+          const px = (2 * sph[i * 4 + 3] * focal) / d;
+          l = px > PX_HI ? 0 : px > PX_MID ? 1 : 2;
+          lv[i] = l;
+        }
         meshes[l].setMatrixAt(cnt[l]++, mats[i]);
       }
       meshes.forEach((m, l) => {
@@ -134,6 +164,6 @@ export class RockBatch {
         n[l] += cnt[l]; tris[l] += cnt[l] * m.geometry.index.count / 3;
       });
     }
-    console.log(`[rockery] shot LOD: hi ${n[0]} / mid ${n[1]} / lo ${n[2]} stones, ${(tris[0] / 1e6).toFixed(2)} + ${(tris[1] / 1e6).toFixed(2)} + ${(tris[2] / 1e6).toFixed(2)} M tris`);
+    if (!quiet && !film) console.log(`[rockery] shot LOD: hi ${n[0]} / mid ${n[1]} / lo ${n[2]} stones, ${(tris[0] / 1e6).toFixed(2)} + ${(tris[1] / 1e6).toFixed(2)} + ${(tris[2] / 1e6).toFixed(2)} M tris`);
   }
 }
