@@ -1,0 +1,217 @@
+{
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+0%",
+  "total": "16:25",
+  "source_deck_sha256": "77c3c63b65f02e87b2b01227714c78d1b2c200dd9377b15340c0b08ac88527e2",
+  "source_script_sha256": "0baa795e6fcec623b9473904f20d2ffa82989df89a51f8fbce65c5855bea6770",
+  "sections": [
+    {
+      "page": 1,
+      "title": "封面",
+      "start": "00:00",
+      "end": "00:31",
+      "seconds": 30.9,
+      "chars": 154
+    },
+    {
+      "page": 2,
+      "title": "本讲的三个问题",
+      "start": "00:31",
+      "end": "01:04",
+      "seconds": 33.5,
+      "chars": 169
+    },
+    {
+      "page": 3,
+      "title": "后四十回的作者问题",
+      "start": "01:04",
+      "end": "01:32",
+      "seconds": 27.7,
+      "chars": 137
+    },
+    {
+      "page": 4,
+      "title": "后四十回问题的几个节点",
+      "start": "01:32",
+      "end": "02:11",
+      "seconds": 39.2,
+      "chars": 192
+    },
+    {
+      "page": 5,
+      "title": "两种说法：整理者，还是续作者？",
+      "start": "02:11",
+      "end": "02:49",
+      "seconds": 38.0,
+      "chars": 175
+    },
+    {
+      "page": 6,
+      "title": "今天较审慎的表述",
+      "start": "02:49",
+      "end": "03:28",
+      "seconds": 38.4,
+      "chars": 184
+    },
+    {
+      "page": 7,
+      "title": "后四十回的得与失",
+      "start": "03:28",
+      "end": "03:57",
+      "seconds": 29.7,
+      "chars": 141
+    },
+    {
+      "page": 8,
+      "title": "三段最为人熟知的情节",
+      "start": "03:57",
+      "end": "04:38",
+      "seconds": 40.9,
+      "chars": 196
+    },
+    {
+      "page": 9,
+      "title": "第五回的“总纲”：《飞鸟各投林》",
+      "start": "04:38",
+      "end": "05:08",
+      "seconds": 30.1,
+      "chars": 147
+    },
+    {
+      "page": 10,
+      "title": "第五回的预示与后四十回的写法",
+      "start": "05:08",
+      "end": "05:49",
+      "seconds": 40.2,
+      "chars": 183
+    },
+    {
+      "page": 11,
+      "title": "怎样评价后四十回",
+      "start": "05:49",
+      "end": "06:33",
+      "seconds": 44.8,
+      "chars": 211
+    },
+    {
+      "page": 12,
+      "title": "悲剧与红学：百年读法",
+      "start": "06:33",
+      "end": "07:05",
+      "seconds": 31.1,
+      "chars": 152
+    },
+    {
+      "page": 13,
+      "title": "王国维《红楼梦评论》（1904）",
+      "start": "07:05",
+      "end": "07:48",
+      "seconds": 43.1,
+      "chars": 212
+    },
+    {
+      "page": 14,
+      "title": "红学简史",
+      "start": "07:48",
+      "end": "08:29",
+      "seconds": 41.5,
+      "chars": 204
+    },
+    {
+      "page": 15,
+      "title": "三种读法：评点、索隐、考证",
+      "start": "08:29",
+      "end": "09:10",
+      "seconds": 40.7,
+      "chars": 192
+    },
+    {
+      "page": 16,
+      "title": "改编与翻译：一部书的多种面目",
+      "start": "09:10",
+      "end": "09:51",
+      "seconds": 41.6,
+      "chars": 241
+    },
+    {
+      "page": 17,
+      "title": "从文本到三维",
+      "start": "09:51",
+      "end": "10:30",
+      "seconds": 38.7,
+      "chars": 188
+    },
+    {
+      "page": 18,
+      "title": "依据的优先次序",
+      "start": "10:30",
+      "end": "11:11",
+      "seconds": 40.7,
+      "chars": 195
+    },
+    {
+      "page": 19,
+      "title": "文本没写的，怎么取舍",
+      "start": "11:11",
+      "end": "11:54",
+      "seconds": 43.0,
+      "chars": 202
+    },
+    {
+      "page": 20,
+      "title": "等级：贵族私园，唯省亲别墅例外",
+      "start": "11:54",
+      "end": "12:35",
+      "seconds": 40.8,
+      "chars": 190
+    },
+    {
+      "page": 21,
+      "title": "全园布局：画与重建",
+      "start": "12:35",
+      "end": "13:13",
+      "seconds": 38.2,
+      "chars": 177
+    },
+    {
+      "page": 22,
+      "title": "多代理分轮制作",
+      "start": "13:13",
+      "end": "13:53",
+      "seconds": 40.6,
+      "chars": 190
+    },
+    {
+      "page": 23,
+      "title": "同一座园子，三种光：白天、月夜、雪景",
+      "start": "13:53",
+      "end": "14:31",
+      "seconds": 37.5,
+      "chars": 180
+    },
+    {
+      "page": 24,
+      "title": "成品与规模",
+      "start": "14:31",
+      "end": "15:10",
+      "seconds": 39.5,
+      "chars": 187
+    },
+    {
+      "page": 25,
+      "title": "意义与局限：重建是诠释，不是复原",
+      "start": "15:10",
+      "end": "15:51",
+      "seconds": 40.9,
+      "chars": 198
+    },
+    {
+      "page": 26,
+      "title": "思考与讨论",
+      "start": "15:51",
+      "end": "16:25",
+      "seconds": 33.3,
+      "chars": 160
+    }
+  ]
+}

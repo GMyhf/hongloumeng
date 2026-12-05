@@ -10,3 +10,7 @@ Thumbs.db
 # eroded mountain grid so the mountains look exactly like the renders without a rebake
 generated/*
 !generated/terrain-far-hlm1-160.bin
+
+# 课程视频中间产物（成品在 course/video/ 入库）
+course/.videowork/
+course/L*.mp4

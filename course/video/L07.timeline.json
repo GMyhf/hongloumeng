@@ -1,0 +1,217 @@
+{
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+0%",
+  "total": "16:12",
+  "source_deck_sha256": "e155b966114d7df9f8bf487a1c9d2590864be30543fd8afb45d25a5f342ed83c",
+  "source_script_sha256": "be3f37524aaa6626f3194446bbe3e5b68560ac194505bb344f30817e049a2dcb",
+  "sections": [
+    {
+      "page": 1,
+      "title": "封面",
+      "start": "00:00",
+      "end": "00:14",
+      "seconds": 14.1,
+      "chars": 66
+    },
+    {
+      "page": 2,
+      "title": "诗社的一生：从海棠社到凹晶馆",
+      "start": "00:14",
+      "end": "00:53",
+      "seconds": 38.8,
+      "chars": 182
+    },
+    {
+      "page": 3,
+      "title": "秋爽斋结社",
+      "start": "00:53",
+      "end": "01:32",
+      "seconds": 38.7,
+      "chars": 178
+    },
+    {
+      "page": 4,
+      "title": "海棠社是怎样结成的",
+      "start": "01:32",
+      "end": "02:10",
+      "seconds": 38.0,
+      "chars": 178
+    },
+    {
+      "page": 5,
+      "title": "各取别号：玩笑里藏着人物",
+      "start": "02:10",
+      "end": "02:47",
+      "seconds": 37.7,
+      "chars": 174
+    },
+    {
+      "page": 6,
+      "title": "咏白海棠：谁该第一？",
+      "start": "02:47",
+      "end": "03:29",
+      "seconds": 41.7,
+      "chars": 189
+    },
+    {
+      "page": 7,
+      "title": "藕香榭与诗如其人",
+      "start": "03:29",
+      "end": "04:03",
+      "seconds": 33.7,
+      "chars": 170
+    },
+    {
+      "page": 8,
+      "title": "藕香榭：盖在池中，四面有窗",
+      "start": "04:03",
+      "end": "04:40",
+      "seconds": 37.3,
+      "chars": 177
+    },
+    {
+      "page": 9,
+      "title": "魁夺菊花诗：黛玉《咏菊》",
+      "start": "04:40",
+      "end": "05:19",
+      "seconds": 38.9,
+      "chars": 193
+    },
+    {
+      "page": 10,
+      "title": "讽和螃蟹咏：宝钗的锋芒",
+      "start": "05:19",
+      "end": "05:55",
+      "seconds": 35.8,
+      "chars": 173
+    },
+    {
+      "page": 11,
+      "title": "诗如其人：曹雪芹的“代拟”",
+      "start": "05:55",
+      "end": "06:32",
+      "seconds": 37.4,
+      "chars": 178
+    },
+    {
+      "page": 12,
+      "title": "第二十二回元宵灯谜：一般认为的诗谶",
+      "start": "06:32",
+      "end": "07:14",
+      "seconds": 41.6,
+      "chars": 193
+    },
+    {
+      "page": 13,
+      "title": "学诗与联句",
+      "start": "07:14",
+      "end": "07:44",
+      "seconds": 30.4,
+      "chars": 143
+    },
+    {
+      "page": 14,
+      "title": "黛玉论诗：不以词害意",
+      "start": "07:44",
+      "end": "08:21",
+      "seconds": 36.9,
+      "chars": 182
+    },
+    {
+      "page": 15,
+      "title": "黛玉给香菱开的书单",
+      "start": "08:21",
+      "end": "09:03",
+      "seconds": 41.5,
+      "chars": 199
+    },
+    {
+      "page": 16,
+      "title": "琉璃世界白雪红梅",
+      "start": "09:03",
+      "end": "09:40",
+      "seconds": 37.4,
+      "chars": 174
+    },
+    {
+      "page": 17,
+      "title": "芦雪庵的热闹（第四十九至五十回）",
+      "start": "09:40",
+      "end": "10:22",
+      "seconds": 42.4,
+      "chars": 200
+    },
+    {
+      "page": 18,
+      "title": "桃花社与柳絮词（第七十回）",
+      "start": "10:22",
+      "end": "11:06",
+      "seconds": 43.2,
+      "chars": 207
+    },
+    {
+      "page": 19,
+      "title": "中秋月夜 · 凹晶溪馆",
+      "start": "11:06",
+      "end": "11:44",
+      "seconds": 38.0,
+      "chars": 179
+    },
+    {
+      "page": 20,
+      "title": "寒塘渡鹤影",
+      "start": "11:44",
+      "end": "12:18",
+      "seconds": 34.5,
+      "chars": 167
+    },
+    {
+      "page": 21,
+      "title": "“葬花魂”还是“葬诗魂”？",
+      "start": "12:18",
+      "end": "12:59",
+      "seconds": 40.9,
+      "chars": 191
+    },
+    {
+      "page": 22,
+      "title": "园中的生活艺术",
+      "start": "12:59",
+      "end": "13:35",
+      "seconds": 35.9,
+      "chars": 167
+    },
+    {
+      "page": 23,
+      "title": "刘姥姥眼里的贵族生活",
+      "start": "13:35",
+      "end": "14:17",
+      "seconds": 41.9,
+      "chars": 199
+    },
+    {
+      "page": 24,
+      "title": "栊翠庵茶品梅花雪",
+      "start": "14:17",
+      "end": "14:57",
+      "seconds": 40.3,
+      "chars": 180
+    },
+    {
+      "page": 25,
+      "title": "酒令里的人物：第六十三回占花名",
+      "start": "14:57",
+      "end": "15:37",
+      "seconds": 39.4,
+      "chars": 199
+    },
+    {
+      "page": 26,
+      "title": "思考与讨论",
+      "start": "15:37",
+      "end": "16:12",
+      "seconds": 35.1,
+      "chars": 170
+    }
+  ]
+}

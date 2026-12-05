@@ -23,3 +23,16 @@
 - `lectures/LNN-*.md`：讲义（学习目标、导读、正文、原文选读、思考与讨论、课后阅读）。
 - `slides/LNN-*.pptx`：课件（讲稿写在每页的备注里）；生成方法见 `slides/README.md`。
 - `assets/`：图片（三维重建静帧、清代绘画）。
+
+## 讲课视频
+
+`python3 course/make_video.py 04`（或 `all`）把课件和讲稿合成为带解说的 mp4：
+讲稿取自每页备注（`slides/src/LNN.json` 的 `notes`），用 edge-tts 朗读（默认 `zh-CN-YunyangNeural`，
+`TTS_VOICE` / `TTS_RATE` 可改）；画面从当前 pptx 现导（LibreOffice → PDF → PNG）。
+
+- `video/LNN.mp4`：1080p 讲课视频（入库）。
+- `video/LNN.srt`：字幕，每页一条（P页号｜标题）。
+- `video/LNN.timeline.json`：每页起止与时长，以及课件、讲稿的摘要。
+
+改了课件或讲稿后，`python3 course/make_video.py all --check` 会指出哪几讲的视频过期；语音按讲稿文本缓存，只重新合成改过的页。
+依赖：`edge-tts`（≥ 7.3.1）、`ffmpeg`、`libreoffice`、`poppler-utils`。

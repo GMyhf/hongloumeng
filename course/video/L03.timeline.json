@@ -1,0 +1,209 @@
+{
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+0%",
+  "total": "14:23",
+  "source_deck_sha256": "ac9abaf9b7608e5f4c0a29e7fde43add2985b0a17d9e707f25d046777b43f58f",
+  "source_script_sha256": "77b0492abce78ff0496618d2864e226afdf987e3f48f7cfb4fde66fc279be37e",
+  "sections": [
+    {
+      "page": 1,
+      "title": "封面",
+      "start": "00:00",
+      "end": "00:32",
+      "seconds": 31.6,
+      "chars": 153
+    },
+    {
+      "page": 2,
+      "title": "本讲路线：一条由盛到衰的弧线",
+      "start": "00:32",
+      "end": "01:05",
+      "seconds": 33.6,
+      "chars": 165
+    },
+    {
+      "page": 3,
+      "title": "冷眼看豪门",
+      "start": "01:05",
+      "end": "01:32",
+      "seconds": 26.8,
+      "chars": 130
+    },
+    {
+      "page": 4,
+      "title": "冷子兴：架子与内囊",
+      "start": "01:32",
+      "end": "02:08",
+      "seconds": 35.9,
+      "chars": 173
+    },
+    {
+      "page": 5,
+      "title": "冷子兴口中的两府人物",
+      "start": "02:08",
+      "end": "02:45",
+      "seconds": 37.2,
+      "chars": 179
+    },
+    {
+      "page": 6,
+      "title": "护官符：贾史王薛",
+      "start": "02:45",
+      "end": "03:24",
+      "seconds": 38.5,
+      "chars": 186
+    },
+    {
+      "page": 7,
+      "title": "世系与秩序",
+      "start": "03:24",
+      "end": "03:52",
+      "seconds": 28.2,
+      "chars": 132
+    },
+    {
+      "page": 8,
+      "title": "宁荣二府世系（简表）",
+      "start": "03:52",
+      "end": "04:29",
+      "seconds": 37.2,
+      "chars": 167
+    },
+    {
+      "page": 9,
+      "title": "秩序里的裂缝：主与奴、嫡与庶",
+      "start": "04:29",
+      "end": "05:07",
+      "seconds": 37.4,
+      "chars": 175
+    },
+    {
+      "page": 10,
+      "title": "盛极之时",
+      "start": "05:07",
+      "end": "05:37",
+      "seconds": 30.3,
+      "chars": 142
+    },
+    {
+      "page": 11,
+      "title": "秦可卿托梦：盛时的警告",
+      "start": "05:37",
+      "end": "06:15",
+      "seconds": 38.3,
+      "chars": 184
+    },
+    {
+      "page": 12,
+      "title": "凤姐协理：宁国府的五件“风俗”",
+      "start": "06:15",
+      "end": "06:53",
+      "seconds": 37.9,
+      "chars": 179
+    },
+    {
+      "page": 13,
+      "title": "另一番排场：省亲别墅",
+      "start": "06:53",
+      "end": "07:32",
+      "seconds": 38.7,
+      "chars": 187
+    },
+    {
+      "page": 14,
+      "title": "清代画家眼中的省亲",
+      "start": "07:32",
+      "end": "08:04",
+      "seconds": 32.3,
+      "chars": 155
+    },
+    {
+      "page": 15,
+      "title": "元妃：富贵已极，终无意趣",
+      "start": "08:04",
+      "end": "08:33",
+      "seconds": 28.8,
+      "chars": 140
+    },
+    {
+      "page": 16,
+      "title": "账本里的贾府",
+      "start": "08:33",
+      "end": "08:59",
+      "seconds": 26.1,
+      "chars": 123
+    },
+    {
+      "page": 17,
+      "title": "几个数字：收入靠天，支出照旧",
+      "start": "08:59",
+      "end": "09:35",
+      "seconds": 35.6,
+      "chars": 162
+    },
+    {
+      "page": 18,
+      "title": "架子背后的窟窿",
+      "start": "09:35",
+      "end": "10:11",
+      "seconds": 36.4,
+      "chars": 173
+    },
+    {
+      "page": 19,
+      "title": "探春理家：兴利除宿弊",
+      "start": "10:11",
+      "end": "10:51",
+      "seconds": 40.2,
+      "chars": 191
+    },
+    {
+      "page": 20,
+      "title": "自杀自灭",
+      "start": "10:51",
+      "end": "11:17",
+      "seconds": 26.1,
+      "chars": 120
+    },
+    {
+      "page": 21,
+      "title": "探春：从家里自杀自灭起来",
+      "start": "11:17",
+      "end": "11:55",
+      "seconds": 37.9,
+      "chars": 180
+    },
+    {
+      "page": 22,
+      "title": "第七十五回：同一个中秋的两府",
+      "start": "11:55",
+      "end": "12:32",
+      "seconds": 36.6,
+      "chars": 171
+    },
+    {
+      "page": 23,
+      "title": "后四十回：查抄与“复兴”",
+      "start": "12:32",
+      "end": "13:09",
+      "seconds": 36.8,
+      "chars": 174
+    },
+    {
+      "page": 24,
+      "title": "从家族史看社会：几种读法",
+      "start": "13:09",
+      "end": "13:50",
+      "seconds": 41.5,
+      "chars": 194
+    },
+    {
+      "page": 25,
+      "title": "思考与讨论",
+      "start": "13:50",
+      "end": "14:23",
+      "seconds": 32.6,
+      "chars": 155
+    }
+  ]
+}

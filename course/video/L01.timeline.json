@@ -1,0 +1,217 @@
+{
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+0%",
+  "total": "13:46",
+  "source_deck_sha256": "c9c2a8e0bc615cc76c6558a2844c038dfd607cfbf21b05f5c653aac406b641c9",
+  "source_script_sha256": "432e8efcbe7e5a371c994bb9adc8008174a31a2b4393147a1c745d8e87c74233",
+  "sections": [
+    {
+      "page": 1,
+      "title": "封面",
+      "start": "00:00",
+      "end": "00:28",
+      "seconds": 27.5,
+      "chars": 135
+    },
+    {
+      "page": 2,
+      "title": "一句清人俗语",
+      "start": "00:28",
+      "end": "00:59",
+      "seconds": 31.3,
+      "chars": 158
+    },
+    {
+      "page": 3,
+      "title": "为什么读《红楼梦》",
+      "start": "00:59",
+      "end": "01:36",
+      "seconds": 37.7,
+      "chars": 187
+    },
+    {
+      "page": 4,
+      "title": "作者曹雪芹与家世",
+      "start": "01:36",
+      "end": "02:00",
+      "seconds": 23.8,
+      "chars": 113
+    },
+    {
+      "page": 5,
+      "title": "小说自己怎么说",
+      "start": "02:00",
+      "end": "02:35",
+      "seconds": 35.0,
+      "chars": 174
+    },
+    {
+      "page": 6,
+      "title": "曹家：从江宁织造到被抄家",
+      "start": "02:35",
+      "end": "03:13",
+      "seconds": 38.2,
+      "chars": 176
+    },
+    {
+      "page": 7,
+      "title": "朋友眼中的曹雪芹",
+      "start": "03:13",
+      "end": "03:49",
+      "seconds": 35.5,
+      "chars": 165
+    },
+    {
+      "page": 8,
+      "title": "生卒年之争",
+      "start": "03:49",
+      "end": "04:22",
+      "seconds": 33.4,
+      "chars": 164
+    },
+    {
+      "page": 9,
+      "title": "成书与版本",
+      "start": "04:22",
+      "end": "04:44",
+      "seconds": 21.2,
+      "chars": 100
+    },
+    {
+      "page": 10,
+      "title": "脂评本：带批语的早期抄本",
+      "start": "04:44",
+      "end": "05:14",
+      "seconds": 30.5,
+      "chars": 143
+    },
+    {
+      "page": 11,
+      "title": "脂砚斋是谁？",
+      "start": "05:14",
+      "end": "05:46",
+      "seconds": 31.8,
+      "chars": 150
+    },
+    {
+      "page": 12,
+      "title": "从抄本到刻本",
+      "start": "05:46",
+      "end": "06:22",
+      "seconds": 36.3,
+      "chars": 176
+    },
+    {
+      "page": 13,
+      "title": "后四十回问题（概述）",
+      "start": "06:22",
+      "end": "07:01",
+      "seconds": 38.5,
+      "chars": 182
+    },
+    {
+      "page": 14,
+      "title": "全书结构与主要线索",
+      "start": "07:01",
+      "end": "07:32",
+      "seconds": 31.0,
+      "chars": 144
+    },
+    {
+      "page": 15,
+      "title": "三条主要线索",
+      "start": "07:32",
+      "end": "08:05",
+      "seconds": 33.1,
+      "chars": 163
+    },
+    {
+      "page": 16,
+      "title": "全书的基调",
+      "start": "08:05",
+      "end": "08:39",
+      "seconds": 34.7,
+      "chars": 171
+    },
+    {
+      "page": 17,
+      "title": "人物关系入门",
+      "start": "08:39",
+      "end": "09:02",
+      "seconds": 23.0,
+      "chars": 105
+    },
+    {
+      "page": 18,
+      "title": "护官符：四大家族",
+      "start": "09:02",
+      "end": "09:33",
+      "seconds": 30.7,
+      "chars": 143
+    },
+    {
+      "page": 19,
+      "title": "贾府主要人物",
+      "start": "09:33",
+      "end": "10:08",
+      "seconds": 35.0,
+      "chars": 160
+    },
+    {
+      "page": 20,
+      "title": "怎样读",
+      "start": "10:08",
+      "end": "10:36",
+      "seconds": 28.1,
+      "chars": 137
+    },
+    {
+      "page": 21,
+      "title": "选一个可靠的读本",
+      "start": "10:36",
+      "end": "11:09",
+      "seconds": 32.8,
+      "chars": 157
+    },
+    {
+      "page": 22,
+      "title": "先读哪些回",
+      "start": "11:09",
+      "end": "11:39",
+      "seconds": 30.0,
+      "chars": 135
+    },
+    {
+      "page": 23,
+      "title": "怎样利用脂批",
+      "start": "11:39",
+      "end": "12:09",
+      "seconds": 30.2,
+      "chars": 144
+    },
+    {
+      "page": 24,
+      "title": "本课程八讲",
+      "start": "12:09",
+      "end": "12:39",
+      "seconds": 29.7,
+      "chars": 136
+    },
+    {
+      "page": 25,
+      "title": "预告：走进一座“纸上园林”",
+      "start": "12:39",
+      "end": "13:16",
+      "seconds": 37.3,
+      "chars": 171
+    },
+    {
+      "page": 26,
+      "title": "思考与讨论",
+      "start": "13:16",
+      "end": "13:46",
+      "seconds": 29.4,
+      "chars": 143
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "voice": "zh-CN-YunyangNeural",
+  "rate": "+0%",
+  "total": "15:21",
+  "source_deck_sha256": "e139613a869398e281642c75321b9c42d7d22c1bc3f2f16a9178754a629c186e",
+  "source_script_sha256": "01d5b157e450fb40d9a546790ee84e98154eb238f6cb374b6ed19c4eb8afb83d",
+  "sections": [
+    {
+      "page": 1,
+      "title": "封面",
+      "start": "00:00",
+      "end": "00:28",
+      "seconds": 28.4,
+      "chars": 133
+    },
+    {
+      "page": 2,
+      "title": "园的一生：从省亲别墅到人去园空",
+      "start": "00:28",
+      "end": "01:04",
+      "seconds": 35.4,
+      "chars": 161
+    },
+    {
+      "page": 3,
+      "title": "入园：女儿国的诞生",
+      "start": "01:04",
+      "end": "01:36",
+      "seconds": 32.6,
+      "chars": 157
+    },
+    {
+      "page": 4,
+      "title": "“心满意足”的园中生活",
+      "start": "01:36",
+      "end": "02:19",
+      "seconds": 42.6,
+      "chars": 196
+    },
+    {
+      "page": 5,
+      "title": "《四时即事》：可以无限循环的日子",
+      "start": "02:19",
+      "end": "03:02",
+      "seconds": 42.8,
+      "chars": 206
+    },
+    {
+      "page": 6,
+      "title": "“女儿是水作的骨肉”",
+      "start": "03:02",
+      "end": "03:39",
+      "seconds": 37.1,
+      "chars": 171
+    },
+    {
+      "page": 7,
+      "title": "宝玉珍惜的是“女儿”，不是“女人”",
+      "start": "03:39",
+      "end": "04:18",
+      "seconds": 39.3,
+      "chars": 189
+    },
+    {
+      "page": 8,
+      "title": "两个世界",
+      "start": "04:18",
+      "end": "04:45",
+      "seconds": 26.5,
+      "chars": 132
+    },
+    {
+      "page": 9,
+      "title": "余英时的基本论点（概括）",
+      "start": "04:45",
+      "end": "05:28",
+      "seconds": 43.4,
+      "chars": 204
+    },
+    {
+      "page": 10,
+      "title": "园内与园外：对立，也相依",
+      "start": "05:28",
+      "end": "06:04",
+      "seconds": 35.5,
+      "chars": 175
+    },
+    {
+      "page": 11,
+      "title": "“这里的水干净”",
+      "start": "06:04",
+      "end": "06:43",
+      "seconds": 39.4,
+      "chars": 187
+    },
+    {
+      "page": 12,
+      "title": "园中的高光时刻",
+      "start": "06:43",
+      "end": "07:13",
+      "seconds": 29.9,
+      "chars": 139
+    },
+    {
+      "page": 13,
+      "title": "芦雪庵赏雪：最热闹的一场雪",
+      "start": "07:13",
+      "end": "07:53",
+      "seconds": 39.8,
+      "chars": 188
+    },
+    {
+      "page": 14,
+      "title": "憨湘云醉眠芍药裀",
+      "start": "07:53",
+      "end": "08:32",
+      "seconds": 39.1,
+      "chars": 188
+    },
+    {
+      "page": 15,
+      "title": "寿怡红群芳开夜宴：花名签",
+      "start": "08:32",
+      "end": "09:10",
+      "seconds": 38.0,
+      "chars": 176
+    },
+    {
+      "page": 16,
+      "title": "中秋凹晶馆联诗（第七十六回）",
+      "start": "09:10",
+      "end": "09:47",
+      "seconds": 37.7,
+      "chars": 171
+    },
+    {
+      "page": 17,
+      "title": "寒塘渡鹤影，冷月葬花魂",
+      "start": "09:47",
+      "end": "10:25",
+      "seconds": 37.6,
+      "chars": 177
+    },
+    {
+      "page": 18,
+      "title": "园的裂缝与散场",
+      "start": "10:25",
+      "end": "10:58",
+      "seconds": 33.2,
+      "chars": 151
+    },
+    {
+      "page": 19,
+      "title": "探春：从家里自杀自灭起来",
+      "start": "10:58",
+      "end": "11:32",
+      "seconds": 34.0,
+      "chars": 164
+    },
+    {
+      "page": 20,
+      "title": "被逐的女儿们",
+      "start": "11:32",
+      "end": "12:08",
+      "seconds": 36.2,
+      "chars": 169
+    },
+    {
+      "page": 21,
+      "title": "《芙蓉女儿诔》",
+      "start": "12:08",
+      "end": "12:50",
+      "seconds": 41.2,
+      "chars": 192
+    },
+    {
+      "page": 22,
+      "title": "人去园空",
+      "start": "12:50",
+      "end": "13:30",
+      "seconds": 40.0,
+      "chars": 190
+    },
+    {
+      "page": 23,
+      "title": "千红一哭，万艳同悲",
+      "start": "13:30",
+      "end": "14:08",
+      "seconds": 38.7,
+      "chars": 183
+    },
+    {
+      "page": 24,
+      "title": "园的时间：三套光照",
+      "start": "14:08",
+      "end": "14:45",
+      "seconds": 37.0,
+      "chars": 171
+    },
+    {
+      "page": 25,
+      "title": "思考与讨论",
+      "start": "14:45",
+      "end": "15:21",
+      "seconds": 35.7,
+      "chars": 160
+    }
+  ]
+}
